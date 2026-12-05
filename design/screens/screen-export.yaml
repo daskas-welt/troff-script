@@ -1,0 +1,35 @@
+kind: screen
+id: screen-export
+title: Title Page and Export
+purpose: Edit title page metadata and export screenplay PDF
+regions:
+  - id: region_b
+    type: region_b
+    role: form
+  - id: footer
+    type: footer
+    role: commands
+components:
+  - id: export-form
+    type: form
+    region: region_b
+    purpose: Edit title page, paper size, and output path
+actions:
+  - id: export-pdf
+    label: Export PDF
+    target: export-form
+    kind: global
+focus:
+  default_target: export-form
+  focus_order: [export-form]
+transitions:
+  - id: back
+    type: close
+    trigger: escape
+    target: screen-editor
+footer_keys:
+  bindings:
+    - { key: "Tab", label: Next, scope: selection_local }
+    - { key: "Enter", label: Select, scope: selection_local }
+    - { key: "Ctrl+E", label: Export, scope: global }
+    - { key: "Esc", label: Close, scope: global }
