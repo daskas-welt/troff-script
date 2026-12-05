@@ -46,6 +46,16 @@ impl ElementKind {
             ElementKind::Transition,
         ]
     }
+    pub fn index(self) -> usize {
+        match self {
+            ElementKind::SceneHeading => 0,
+            ElementKind::Action => 1,
+            ElementKind::Character => 2,
+            ElementKind::Parenthetical => 3,
+            ElementKind::Dialogue => 4,
+            ElementKind::Transition => 5,
+        }
+    }
     pub fn next(self) -> Self {
         use ElementKind::*;
         match self {
@@ -81,6 +91,26 @@ impl ElementKind {
     }
     pub fn from_index(i: usize) -> Self {
         Self::all().get(i).copied().unwrap_or(ElementKind::Action)
+    }
+    pub fn hint(self) -> &'static str {
+        match self {
+            ElementKind::SceneHeading => "INT./EXT. LOCATION - TIME",
+            ElementKind::Action => "Describe what is seen/heard.",
+            ElementKind::Character => "CHARACTER NAME (ALL CAPS)",
+            ElementKind::Parenthetical => "(tone or direction)",
+            ElementKind::Dialogue => "Spoken words.",
+            ElementKind::Transition => "CUT TO:",
+        }
+    }
+    pub fn placeholder(self) -> &'static str {
+        match self {
+            ElementKind::SceneHeading => "INT. LOCATION - DAY",
+            ElementKind::Action => "Write action...",
+            ElementKind::Character => "CHARACTER NAME",
+            ElementKind::Parenthetical => "(quietly)",
+            ElementKind::Dialogue => "Dialogue...",
+            ElementKind::Transition => "CUT TO:",
+        }
     }
 }
 

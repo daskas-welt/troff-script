@@ -1,4 +1,4 @@
-use crate::model::Script;
+use crate::domain::model::Script;
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use std::fs;

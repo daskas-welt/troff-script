@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "paper": "A4",
+  "title_page": {
+    "title": "A Night to Remember",
+    "written_by": "Written by",
+    "author": "Andreas Daskalopoulos",
+    "contact": []
+  },
+  "elements": [
+    {
+      "kind": "SceneHeading",
+      "text": "INT. SUBWAY STATION - NIGHT"
+    },
+    {
+      "kind": "Action",
+      "text": "OFFICER VANCE (50s), weathered face, uniform crisp, steps onto the platform. His hand rests casually near his belt as he scans the empty benches."
+    },
+    {
+      "kind": "Action",
+      "text": "CAPTAIN ELENA RASTOVA (30s)"
+    },
+    {
+      "kind": "Action",
+      "text": "Vance strolls past them."
+    },
+    {
+      "kind": "Character",
+      "text": "ELENA"
+    },
+    {
+      "kind": "Parenthetical",
+      "text": "(forcing a smile)"
+    },
+    {
+      "kind": "Dialogue",
+      "text": "Come on, come on."
+    },
+    {
+      "kind": "Character",
+      "text": "VANCE"
+    },
+    {
+      "kind": "Dialogue",
+      "text": "I am coming."
+    },
+    {
+      "kind": "Action",
+      "text": "Vance nods slowly."
+    }
+  ]
+}

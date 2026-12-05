@@ -1,0 +1,930 @@
+pub mod theme;
+
+use crate::app::action::{command_items, CommandItem};
+use crate::app::state::*;
+use crate::domain::model::{ElementKind, Paper};
+use crate::support::width::{
+    char_count, display_col_at_char, truncate_to_width_ellipsis, wrap_by_width,
+};
+use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
+use ratatui::style::Modifier;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::Frame;
+use theme::Theme;
+
+pub fn draw(f: &mut Frame, app: &mut AppState) {
+    let t = Theme::detect();
+    let area = f.area();
+    if area.width < 60 || area.height < 16 {
+        draw_too_small(f, area, &t);
+        return;
+    }
+
+    let root = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Min(5),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(area);
+    let header = root[0];
+    let main = root[1];
+    let status = root[2];
+    let footer = root[3];
+
+    draw_header(f, app, header, &t);
+
+    let show_outline = app.outline_open && area.width >= 100;
+    if show_outline {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Length(28), Constraint::Min(40)])
+            .split(main);
+        draw_outline(f, app, cols[0], &t);
+        draw_editor(f, app, cols[1], &t);
+    } else {
+        draw_editor(f, app, main, &t);
+    }
+
+    draw_status(f, app, status, &t);
+    draw_footer(f, app, footer, &t);
+
+    match &app.overlay {
+        Overlay::None => {}
+        Overlay::CommandPalette(p) => draw_palette(f, app, p, &t),
+        Overlay::Jump(j) => draw_jump(f, app, j, &t),
+        Overlay::Details(d) => draw_details(f, d, &t),
+        Overlay::Export(e) => draw_export(f, e, &t),
+        Overlay::FilePicker(p) => draw_picker(f, p, &t),
+        Overlay::Confirm(c) => draw_confirm(f, c, &t),
+        Overlay::Help => draw_help(f, &t),
+        Overlay::Message(m) => draw_message(f, m, &t),
+    }
+
+    // narrow outline overlay
+    if app.outline_open
+        && area.width < 100
+        && matches!(app.overlay, Overlay::None)
+        && app.focus == Focus::Outline
+    {
+        let panel = centered(area, 70, 70);
+        f.render_widget(Clear, panel);
+        draw_outline(f, app, panel, &t);
+    }
+}
+
+fn centered(area: Rect, pct_x: u16, pct_y: u16) -> Rect {
+    let v = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - pct_y) / 2),
+            Constraint::Percentage(pct_y),
+            Constraint::Percentage((100 - pct_y) / 2),
+        ])
+        .split(area);
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - pct_x) / 2),
+            Constraint::Percentage(pct_x),
+            Constraint::Percentage((100 - pct_x) / 2),
+        ])
+        .split(v[1])[1]
+}
+
+fn draw_too_small(f: &mut Frame, area: Rect, t: &Theme) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(t.border())
+        .title(" troff-script ");
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let msg = vec![
+        Line::from(""),
+        Line::from(Span::styled("Terminal too small", t.strong())),
+        Line::from(""),
+        Line::from(format!(
+            "Current: {}x{}    Required: 60x16",
+            area.width, area.height
+        )),
+        Line::from(""),
+        Line::from(Span::styled("Resize the terminal to continue.", t.muted())),
+        Line::from(Span::styled("Ctrl+Q quits.", t.muted())),
+    ];
+    f.render_widget(Paragraph::new(msg).alignment(Alignment::Center), inner);
+}
+
+fn draw_header(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
+    let name = app
+        .path
+        .as_ref()
+        .and_then(|p| p.file_name())
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "untitled.script.json".into());
+    let dirty = if app.dirty {
+        " ● unsaved"
+    } else {
+        " ✓ saved"
+    };
+    let left = format!("  troff-script  ·  {name}{dirty}");
+    let right = format!(
+        "{}  {}x{}  ",
+        app.script.paper.label(),
+        app.term_w,
+        app.term_h
+    );
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1)])
+        .split(area);
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(10),
+            Constraint::Length(right.len() as u16 + 2),
+        ])
+        .split(rows[0]);
+    f.render_widget(Paragraph::new(left).style(t.strong()), cols[0]);
+    f.render_widget(
+        Paragraph::new(right)
+            .style(t.muted())
+            .alignment(Alignment::Right),
+        cols[1],
+    );
+    let rule = "─".repeat(area.width as usize);
+    f.render_widget(Paragraph::new(rule).style(t.muted()), rows[1]);
+}
+
+fn draw_outline(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
+    let focused = app.focus == Focus::Outline && matches!(app.overlay, Overlay::None);
+    let title = if focused { " OUTLINE " } else { " Outline " };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(if focused {
+            t.border_focus()
+        } else {
+            t.border()
+        })
+        .title(Span::styled(
+            title,
+            if focused { t.strong() } else { t.muted() },
+        ));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let scenes: Vec<(usize, String)> = app
+        .script
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.kind == ElementKind::SceneHeading)
+        .map(|(i, e)| {
+            let mut s = e.text.trim().replace('\n', " ");
+            if s.is_empty() {
+                s = "(untitled scene)".into();
+            }
+            (i, s)
+        })
+        .collect();
+    if scenes.is_empty() {
+        let msg = vec![
+            Line::from(""),
+            Line::from(Span::styled("  No scenes yet.", t.muted())),
+            Line::from(""),
+            Line::from(Span::styled("  Add a Scene Heading", t.muted())),
+            Line::from(Span::styled("  (Alt+1 or Tab to type).", t.muted())),
+        ];
+        f.render_widget(Paragraph::new(msg).wrap(Wrap { trim: false }), inner);
+        return;
+    }
+    let items: Vec<ListItem> = scenes
+        .iter()
+        .enumerate()
+        .map(|(n, (idx, text))| {
+            let selected = *idx == app.selected
+                || (app.selected > *idx
+                    && scenes
+                        .get(n + 1)
+                        .map(|(ni, _)| app.selected < *ni)
+                        .unwrap_or(true)
+                    && app.script.elements[app.selected].kind != ElementKind::SceneHeading);
+            let current = *idx == app.selected;
+            let marker = if current {
+                "▸ "
+            } else if selected {
+                "• "
+            } else {
+                "  "
+            };
+            let label = truncate_to_width_ellipsis(text, inner.width.saturating_sub(6) as usize);
+            let style = if current {
+                t.strong()
+            } else if selected {
+                t.fg()
+            } else {
+                t.muted()
+            };
+            ListItem::new(Line::from(Span::styled(format!("{marker}{label}"), style)))
+        })
+        .collect();
+    f.render_widget(List::new(items), inner);
+}
+
+fn layout_for(kind: ElementKind, content_w: usize) -> (usize, usize, bool) {
+    let w = content_w.saturating_sub(10);
+    match kind {
+        ElementKind::SceneHeading => (0, w, true),
+        ElementKind::Action => (0, w, false),
+        ElementKind::Character => ((w * 2 / 10).max(6), (w * 6 / 10).max(10), true),
+        ElementKind::Parenthetical => ((w * 2 / 10).max(6), (w * 4 / 10).max(10), false),
+        ElementKind::Dialogue => ((w * 15 / 100).max(4), (w * 55 / 100).max(10), false),
+        ElementKind::Transition => (0, w.saturating_sub(2), true),
+    }
+}
+
+fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
+    let focused = app.focus == Focus::Editor
+        && matches!(
+            app.overlay,
+            Overlay::None
+                | Overlay::CommandPalette(_)
+                | Overlay::Jump(_)
+                | Overlay::Details(_)
+                | Overlay::Export(_)
+                | Overlay::FilePicker(_)
+                | Overlay::Confirm(_)
+                | Overlay::Help
+                | Overlay::Message(_)
+        );
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(if focused && matches!(app.overlay, Overlay::None) {
+            t.border_focus()
+        } else {
+            t.border()
+        })
+        .title(Span::styled(
+            " SCREENPLAY ",
+            if focused && matches!(app.overlay, Overlay::None) {
+                t.strong()
+            } else {
+                t.muted()
+            },
+        ));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    // center content column
+    let max_col: u16 = 96;
+    let col_w = inner.width.min(max_col);
+    let left_pad = (inner.width.saturating_sub(col_w)) / 2;
+    let content = Rect {
+        x: inner.x + left_pad,
+        y: inner.y,
+        width: col_w,
+        height: inner.height,
+    };
+
+    let mut lines: Vec<Line> = Vec::new();
+    let mut cursor_pos: Option<(u16, u16)> = None;
+
+    for (idx, el) in app.script.elements.iter().enumerate() {
+        let (indent, max_w, caps) = layout_for(el.kind, content.width as usize);
+        let raw = if caps {
+            el.text.to_uppercase()
+        } else {
+            el.text.clone()
+        };
+        let display = if raw.is_empty() {
+            el.kind.placeholder().to_string()
+        } else {
+            raw.clone()
+        };
+        let wrapped = wrap_by_width(&display, max_w.max(8));
+        let is_sel = idx == app.selected;
+
+        if idx > 0 {
+            lines.push(Line::from(""));
+        } // generous spacing
+
+        for (wi, wline) in wrapped.iter().enumerate() {
+            let mut spans: Vec<Span> = Vec::new();
+            let gutter = if is_sel && wi == 0 { " ▸ " } else { "   " };
+            spans.push(Span::styled(
+                gutter.to_string(),
+                if is_sel { t.strong() } else { t.muted() },
+            ));
+            let pad = " ".repeat(indent);
+            spans.push(Span::raw(pad.clone()));
+            let mut style = if is_sel { t.strong() } else { t.fg() };
+            if raw.is_empty() {
+                style = if is_sel {
+                    t.muted().add_modifier(Modifier::ITALIC)
+                } else {
+                    t.muted()
+                };
+            }
+            spans.push(Span::styled(wline.clone(), style));
+            if is_sel && wi == 0 {
+                let chip = format!("  {}", el.kind.label().to_lowercase());
+                spans.push(Span::styled(chip, t.muted()));
+            }
+            if is_sel {
+                let line_index = lines.len();
+                let before_chars: usize = if wi == 0 {
+                    0
+                } else {
+                    wrapped
+                        .iter()
+                        .take(wi)
+                        .map(|s| char_count(s))
+                        .sum::<usize>()
+                        + wi
+                };
+                let line_len_chars = char_count(wline);
+                let cur = app
+                    .cursor
+                    .min(if raw.is_empty() { 0 } else { char_count(&raw) });
+                if cur >= before_chars && cur <= before_chars + line_len_chars {
+                    let col_in_line = cur - before_chars;
+                    let col_w = display_col_at_char(wline, col_in_line);
+                    let x = 3 + indent as u16 + col_w as u16;
+                    cursor_pos = Some((x, line_index as u16));
+                } else if wi == wrapped.len() - 1 && cursor_pos.is_none() {
+                    let col_in_line = line_len_chars.min(cur.saturating_sub(before_chars));
+                    let col_w = display_col_at_char(wline, col_in_line);
+                    cursor_pos = Some((3 + indent as u16 + col_w as u16, line_index as u16));
+                }
+            }
+            lines.push(Line::from(spans));
+        }
+        if is_sel && cursor_pos.is_none() {
+            cursor_pos = Some((3 + indent as u16, lines.len().saturating_sub(1) as u16));
+        }
+    }
+
+    let visible_h = content.height as usize;
+    let cursor_y = cursor_pos.map(|(_, y)| y as usize).unwrap_or(0);
+    let mut scroll = app.scroll;
+    if cursor_y < scroll {
+        scroll = cursor_y;
+    }
+    if visible_h > 0 && cursor_y >= scroll + visible_h {
+        scroll = cursor_y + 1 - visible_h;
+    }
+    app.scroll = scroll;
+
+    f.render_widget(Paragraph::new(lines).scroll((scroll as u16, 0)), content);
+    if let Some((cx, cy)) = cursor_pos {
+        if cy >= scroll as u16 && cy < scroll as u16 + content.height {
+            let x = content.x + cx.min(content.width.saturating_sub(1));
+            let y = content.y + (cy - scroll as u16);
+            f.set_cursor_position((x, y));
+        }
+    }
+}
+
+fn draw_status(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
+    let el = &app.script.elements[app.selected];
+    let scene_no = app.script.elements[..=app.selected]
+        .iter()
+        .filter(|e| e.kind == ElementKind::SceneHeading)
+        .count()
+        .max(1);
+    let scene_total = app.script.scene_indices().len().max(1);
+    let dirty = if app.dirty {
+        "● unsaved"
+    } else {
+        "✓ saved"
+    };
+    let left = format!(
+        "  {dirty}   scene {scene_no}/{scene_total}   {}   block {}/{}",
+        el.kind.label().to_lowercase(),
+        app.selected + 1,
+        app.script.elements.len()
+    );
+    let right = truncate_to_width_ellipsis(
+        &app.status,
+        area.width.saturating_sub(left.len() as u16 + 4) as usize,
+    );
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(10),
+            Constraint::Length((right.len() + 2) as u16),
+        ])
+        .split(area);
+    f.render_widget(Paragraph::new(left).style(t.muted()), cols[0]);
+    f.render_widget(
+        Paragraph::new(format!("{right}  "))
+            .style(t.muted())
+            .alignment(Alignment::Right),
+        cols[1],
+    );
+}
+
+fn draw_footer(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
+    let hint = match &app.overlay {
+        Overlay::CommandPalette(_) => "  Type to filter   ↑↓ select   Enter run   Esc close",
+        Overlay::Jump(_) => "  Type to filter   ↑↓ select   Enter jump   Esc close",
+        Overlay::Details(_) => "  Tab next field   Enter select/save   Esc close",
+        Overlay::Export(e) => {
+            if e.busy {
+                "  Exporting… please wait"
+            } else {
+                "  Tab next   Enter select/export   Esc close"
+            }
+        }
+        Overlay::FilePicker(_) => {
+            "  Type name or select   ↑↓ move   Enter open/select   Esc cancel"
+        }
+        Overlay::Confirm(c) => match c.kind {
+            ConfirmKind::SaveBefore(_) => "  S/Enter save   D discard   C/Esc cancel",
+            ConfirmKind::Overwrite => "  Y/Enter overwrite   N/Esc cancel",
+        },
+        Overlay::Help => "  Enter/Esc close",
+        Overlay::Message(_) => "  Enter/Esc close",
+        Overlay::None => {
+            if app.focus == Focus::Outline {
+                "  ↑↓ select scene   Enter go   Esc editor   Ctrl+P commands"
+            } else {
+                "  Ctrl+P commands  Tab type  Enter new block  Ctrl+J jump  Ctrl+S save  ? help"
+            }
+        }
+    };
+    f.render_widget(Paragraph::new(hint).style(t.muted()), area);
+}
+
+fn overlay_block<'a>(title: &'a str, t: &Theme) -> Block<'a> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_style(t.border_focus())
+        .title(Span::styled(format!(" {title} "), t.strong()))
+}
+
+fn draw_palette(f: &mut Frame, _app: &AppState, p: &PaletteState, t: &Theme) {
+    let area = centered(f.area(), 70, 60);
+    f.render_widget(Clear, area);
+    let block = overlay_block("Commands", t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+        ])
+        .split(inner);
+    f.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("  › ", t.muted()),
+            Span::raw(p.query.value.clone()),
+        ])),
+        rows[0],
+    );
+    f.render_widget(
+        Paragraph::new("  ".to_string() + &"─".repeat(rows[1].width.saturating_sub(4) as usize))
+            .style(t.muted()),
+        rows[1],
+    );
+    let q = p.query.value.to_lowercase();
+    let items: Vec<CommandItem> = command_items()
+        .into_iter()
+        .filter(|c| {
+            q.is_empty()
+                || c.label.to_lowercase().contains(&q)
+                || c.keywords.to_lowercase().contains(&q)
+                || c.hint.to_lowercase().contains(&q)
+        })
+        .collect();
+    let list: Vec<ListItem> = if items.is_empty() {
+        vec![ListItem::new(Line::from(Span::styled(
+            "  No matching commands.",
+            t.muted(),
+        )))]
+    } else {
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let sel = i == p.selected;
+                let prefix = if sel { " ▸ " } else { "   " };
+                let mut line = format!("{prefix}{:<28}", c.label);
+                line.push_str(c.hint);
+                ListItem::new(Line::from(Span::styled(
+                    line,
+                    if sel { t.strong() } else { t.muted() },
+                )))
+            })
+            .collect()
+    };
+    f.render_widget(List::new(list), rows[2]);
+}
+
+fn draw_jump(f: &mut Frame, app: &AppState, j: &JumpState, t: &Theme) {
+    let area = centered(f.area(), 75, 65);
+    f.render_widget(Clear, area);
+    let block = overlay_block("Jump to scene / block", t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+    f.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("  Filter: ", t.muted()),
+            Span::raw(j.query.value.clone()),
+        ])),
+        rows[0],
+    );
+    f.render_widget(
+        Paragraph::new("  Type to search scenes and blocks.").style(t.muted()),
+        rows[1],
+    );
+    let q = j.query.value.to_lowercase();
+    let matches: Vec<(usize, &crate::domain::model::Element)> = app
+        .script
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            let hay = format!("{} {}", e.kind.label(), e.text).to_lowercase();
+            q.is_empty() || hay.contains(&q)
+        })
+        .collect();
+    let items: Vec<ListItem> = if matches.is_empty() {
+        vec![ListItem::new(Line::from(Span::styled(
+            "  No matches.",
+            t.muted(),
+        )))]
+    } else {
+        matches
+            .iter()
+            .enumerate()
+            .map(|(i, (idx, el))| {
+                let sel = i == j.selected;
+                let prefix = if sel { " ▸ " } else { "   " };
+                let mut text = el.text.trim().replace('\n', " ");
+                if text.is_empty() {
+                    text = el.kind.placeholder().into();
+                }
+                text = truncate_to_width_ellipsis(&text, area.width.saturating_sub(28) as usize);
+                let line = format!("{prefix}{:>3}  {:<14} {}", idx + 1, el.kind.label(), text);
+                ListItem::new(Line::from(Span::styled(
+                    line,
+                    if sel { t.strong() } else { t.muted() },
+                )))
+            })
+            .collect()
+    };
+    f.render_widget(List::new(items), rows[2]);
+    f.render_widget(
+        Paragraph::new(format!("  {} matches", matches.len())).style(t.muted()),
+        rows[3],
+    );
+}
+
+fn draw_details(f: &mut Frame, d: &DetailsState, t: &Theme) {
+    let area = centered(f.area(), 70, 80);
+    f.render_widget(Clear, area);
+    let block = overlay_block("Script details", t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(2),
+            Constraint::Length(1),
+            Constraint::Min(0),
+        ])
+        .split(inner);
+    let field = |label: &str, val: &str, active: bool| {
+        Line::from(vec![
+            Span::styled(format!("  {label:<12} "), t.muted()),
+            Span::styled(val.to_string(), if active { t.strong() } else { t.fg() }),
+        ])
+    };
+    f.render_widget(
+        Paragraph::new(field(
+            "Title",
+            &d.title.value,
+            d.field == DetailsField::Title,
+        )),
+        rows[0],
+    );
+    f.render_widget(
+        Paragraph::new(field(
+            "Written by",
+            &d.written_by.value,
+            d.field == DetailsField::WrittenBy,
+        )),
+        rows[1],
+    );
+    f.render_widget(
+        Paragraph::new(field(
+            "Author",
+            &d.author.value,
+            d.field == DetailsField::Author,
+        )),
+        rows[2],
+    );
+    f.render_widget(
+        Paragraph::new(field(
+            "Contact 1",
+            &d.contact1.value,
+            d.field == DetailsField::Contact1,
+        )),
+        rows[3],
+    );
+    f.render_widget(
+        Paragraph::new(field(
+            "Contact 2",
+            &d.contact2.value,
+            d.field == DetailsField::Contact2,
+        )),
+        rows[4],
+    );
+    let paper = match d.paper {
+        Paper::Letter => "US Letter (selected)   A4",
+        Paper::A4 => "US Letter   A4 (selected)",
+    };
+    f.render_widget(
+        Paragraph::new(field("Paper", paper, d.field == DetailsField::Paper)),
+        rows[6],
+    );
+    let buttons = Line::from(vec![
+        Span::raw("                "),
+        Span::styled(
+            "[ Save ]",
+            if d.field == DetailsField::Save {
+                t.strong()
+            } else {
+                t.muted()
+            },
+        ),
+        Span::raw("   "),
+        Span::styled(
+            "[ Cancel ]",
+            if d.field == DetailsField::Cancel {
+                t.strong()
+            } else {
+                t.muted()
+            },
+        ),
+    ]);
+    f.render_widget(Paragraph::new(buttons), rows[7]);
+    f.render_widget(
+        Paragraph::new("  Used by title page and PDF export.").style(t.muted()),
+        rows[8],
+    );
+}
+
+fn draw_export(f: &mut Frame, e: &ExportState, t: &Theme) {
+    let area = centered(f.area(), 72, 50);
+    f.render_widget(Clear, area);
+    let block = overlay_block("Export PDF", t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(2),
+            Constraint::Length(1),
+            Constraint::Min(0),
+        ])
+        .split(inner);
+    let field = |label: &str, val: &str, active: bool| {
+        Line::from(vec![
+            Span::styled(format!("  {label:<12} "), t.muted()),
+            Span::styled(val.to_string(), if active { t.strong() } else { t.fg() }),
+        ])
+    };
+    f.render_widget(
+        Paragraph::new(field(
+            "Output",
+            &e.output.value,
+            e.field == ExportField::Output,
+        )),
+        rows[0],
+    );
+    let paper = match e.paper {
+        Paper::Letter => "US Letter (selected)   A4",
+        Paper::A4 => "US Letter   A4 (selected)",
+    };
+    f.render_widget(
+        Paragraph::new(field("Paper", paper, e.field == ExportField::Paper)),
+        rows[1],
+    );
+    let buttons = Line::from(vec![
+        Span::raw("                "),
+        Span::styled(
+            if e.busy {
+                "[ Exporting… ]"
+            } else {
+                "[ Export ]"
+            },
+            if e.field == ExportField::Export {
+                t.strong()
+            } else {
+                t.muted()
+            },
+        ),
+        Span::raw("   "),
+        Span::styled(
+            "[ Cancel ]",
+            if e.field == ExportField::Cancel {
+                t.strong()
+            } else {
+                t.muted()
+            },
+        ),
+    ]);
+    f.render_widget(Paragraph::new(buttons), rows[3]);
+    let note = if e.busy {
+        format!("  {}", e.progress)
+    } else {
+        "  Requires groff installed. PDF is the layout-accurate output.".into()
+    };
+    f.render_widget(
+        Paragraph::new(note).style(if e.busy { t.warn() } else { t.muted() }),
+        rows[5],
+    );
+}
+
+fn draw_picker(f: &mut Frame, p: &PickerState, t: &Theme) {
+    let area = centered(f.area(), 84, 78);
+    f.render_widget(Clear, area);
+    let title = match p.kind {
+        PickerKind::OpenScript => "Open script",
+        PickerKind::SaveScript => "Save script as",
+        PickerKind::ExportPdf => "Export PDF",
+    };
+    let block = overlay_block(title, t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(3),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+    f.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("  Folder: ", t.muted()),
+            Span::raw(p.dir.display().to_string()),
+        ])),
+        rows[0],
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("  Name:   ", t.muted()),
+            Span::raw(p.name.value.clone()),
+        ])),
+        rows[1],
+    );
+    f.render_widget(
+        Paragraph::new("  ".to_string() + &"─".repeat(rows[2].width.saturating_sub(4) as usize))
+            .style(t.muted()),
+        rows[2],
+    );
+    let items: Vec<ListItem> = p
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let sel = i == p.selected;
+            let prefix = if sel { " ▸ " } else { "   " };
+            let icon = if e.is_dir { "▸ " } else { "  " };
+            let style = if sel {
+                t.strong()
+            } else if e.is_dir {
+                t.fg()
+            } else {
+                t.muted()
+            };
+            ListItem::new(Line::from(Span::styled(
+                format!("{prefix}{icon}{}", e.name),
+                style,
+            )))
+        })
+        .collect();
+    f.render_widget(List::new(items), rows[3]);
+    let msg = p
+        .error
+        .clone()
+        .unwrap_or_else(|| "  Enter name or pick a file. Directories open on Enter.".into());
+    f.render_widget(
+        Paragraph::new(msg).style(if p.error.is_some() {
+            t.err()
+        } else {
+            t.muted()
+        }),
+        rows[4],
+    );
+    // cursor in name field
+    let cx = rows[1].x + 10 + p.name.cursor_display_col() as u16;
+    let cy = rows[1].y;
+    f.set_cursor_position((cx.min(rows[1].x + rows[1].width.saturating_sub(1)), cy));
+}
+
+fn draw_confirm(f: &mut Frame, c: &ConfirmState, t: &Theme) {
+    let area = centered(f.area(), 58, 50);
+    f.render_widget(Clear, area);
+    let block = overlay_block(&c.title, t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let keys = match c.kind {
+        ConfirmKind::SaveBefore(_) => "  [S/Enter] Save    [D] Don't save    [C/Esc] Cancel",
+        ConfirmKind::Overwrite => "  [Y/Enter] Overwrite    [N/Esc] Cancel",
+    };
+    let lines = vec![
+        Line::from(""),
+        Line::from(format!("  {}", c.body)),
+        Line::from(""),
+        Line::from(Span::styled(keys, t.muted())),
+    ];
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+fn draw_message(f: &mut Frame, m: &MessageState, t: &Theme) {
+    let area = centered(f.area(), 64, 60);
+    f.render_widget(Clear, area);
+    let block = overlay_block(&m.title, t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let mut lines: Vec<Line> = vec![Line::from("")];
+    for l in &m.lines {
+        lines.push(Line::from(format!("  {l}")));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled("  [Enter/Esc] Close", t.muted())));
+    let style = if m.is_error { t.err() } else { t.fg() };
+    f.render_widget(
+        Paragraph::new(lines)
+            .style(style)
+            .wrap(Wrap { trim: false }),
+        inner,
+    );
+}
+
+fn draw_help(f: &mut Frame, t: &Theme) {
+    let area = centered(f.area(), 78, 80);
+    f.render_widget(Clear, area);
+    let block = overlay_block("Help", t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let lines = vec![
+        Line::from(Span::styled("  Write", t.strong())),
+        Line::from("  Type to write. Enter makes the next block (smart type)."),
+        Line::from("  Tab / Shift+Tab cycles element type.  Alt+1..6 sets type directly."),
+        Line::from("  Shift+Enter inserts a line break inside a block."),
+        Line::from(""),
+        Line::from(Span::styled("  Navigate", t.strong())),
+        Line::from("  Arrows move.  Ctrl+J jumps.  Ctrl+B toggles outline.  PgUp/PgDn scroll."),
+        Line::from(""),
+        Line::from(Span::styled("  Commands", t.strong())),
+        Line::from("  Ctrl+P  Command palette (all actions)"),
+        Line::from("  Ctrl+S  Save            Ctrl+O  Open            Ctrl+N  New"),
+        Line::from("  Ctrl+E  Export PDF      Ctrl+D  Script details  Ctrl+Q  Quit"),
+        Line::from("  Ctrl+Z  Undo            Ctrl+Y  Redo            ?       Help"),
+        Line::from(""),
+        Line::from(Span::styled("  Element types", t.strong())),
+        Line::from("  1 Scene Heading   2 Action      3 Character"),
+        Line::from("  4 Parenthetical   5 Dialogue    6 Transition"),
+        Line::from(""),
+        Line::from(Span::styled("  Notes", t.muted())),
+        Line::from(Span::styled(
+            "  Export needs groff: sudo apt install groff",
+            t.muted(),
+        )),
+        Line::from(Span::styled(
+            "  Terminal: UTF-8, min 60x16. NO_COLOR supported.",
+            t.muted(),
+        )),
+    ];
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
