@@ -1,0 +1,61 @@
+kind: screen
+id: screen-editor
+title: Screenplay Editor
+purpose: Write and edit movie screenplay elements in a distraction-free terminal editor
+regions:
+  - id: region_a
+    type: region_a
+    role: scene-list
+  - id: region_b
+    type: region_b
+    role: script-buffer
+  - id: footer
+    type: footer
+    role: commands
+components:
+  - id: scene-list
+    type: list
+    region: region_a
+    purpose: Browse scene headings and jump to a scene
+  - id: script-buffer
+    type: text
+    region: region_b
+    purpose: Edit screenplay elements with type-aware formatting
+  - id: command-footer
+    type: footer_keys
+    region: footer
+    purpose: Show available actions and status
+actions:
+  - id: save
+    label: Save
+    target: script-buffer
+    kind: global
+  - id: export
+    label: Export
+    target: script-buffer
+    kind: global
+  - id: jump
+    label: Jump
+    target: scene-list
+    kind: workflow
+focus:
+  default_target: script-buffer
+  focus_order: [script-buffer, scene-list]
+transitions:
+  - id: to-jump
+    type: open
+    trigger: jump
+    target: screen-jump
+  - id: to-export
+    type: open
+    trigger: export
+    target: screen-export
+footer_keys:
+  bindings:
+    - { key: "Ctrl+S", label: Save, scope: global }
+    - { key: "Ctrl+O", label: Open, scope: global }
+    - { key: "Ctrl+E", label: Export, scope: global }
+    - { key: "Ctrl+F", label: Jump, scope: workflow }
+    - { key: "Tab", label: Type, scope: selection_local }
+    - { key: "Ctrl+Q", label: Quit, scope: global }
+    - { key: "?", label: Help, scope: global }
