@@ -1,0 +1,37 @@
+kind: screen
+id: screen-jump
+title: Scene Jump
+purpose: Filter and jump to a scene heading or element
+regions:
+  - id: region_b
+    type: region_b
+    role: search-results
+  - id: footer
+    type: footer
+    role: commands
+components:
+  - id: jump-input
+    type: input
+    region: region_b
+    purpose: Filter scenes and elements
+  - id: jump-results
+    type: list
+    region: region_b
+    purpose: Select matching element
+actions:
+  - id: select
+    label: Jump
+    target: jump-results
+    kind: workflow
+focus:
+  default_target: jump-input
+  focus_order: [jump-input, jump-results]
+transitions:
+  - id: back
+    type: close
+    trigger: escape
+    target: screen-editor
+footer_keys:
+  bindings:
+    - { key: "Enter", label: Jump, scope: workflow }
+    - { key: "Esc", label: Close, scope: global }
