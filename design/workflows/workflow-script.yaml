@@ -1,0 +1,45 @@
+kind: workflow
+id: workflow-script
+title: Write Screenplay
+goal: Create, edit, and export a movie screenplay
+stages:
+  - id: edit
+    label: Edit
+    purpose: Write screenplay elements
+    screen_ids:
+      - screen-editor
+  - id: jump
+    label: Jump
+    purpose: Find and navigate to elements
+    screen_ids:
+      - screen-jump
+  - id: export
+    label: Export
+    purpose: Set metadata and export PDF
+    screen_ids:
+      - screen-export
+transitions:
+  - id: edit-to-jump
+    from: edit
+    target: jump
+    trigger: jump
+    type: push
+  - id: jump-to-edit
+    from: jump
+    target: edit
+    trigger: select
+    type: pop
+  - id: edit-to-export
+    from: edit
+    target: export
+    trigger: export
+    type: push
+  - id: export-to-edit
+    from: export
+    target: edit
+    trigger: close
+    type: pop
+entry_conditions:
+  - Script file is new or opened
+exit_conditions:
+  - Script saved and/or PDF exported
