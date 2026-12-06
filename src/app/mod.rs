@@ -137,6 +137,16 @@ fn handle_key(app: &mut AppState, key: KeyEvent) {
     handle_editor(app, action, key);
 }
 
+fn toggle_scene_numbers(app: &mut AppState) {
+    app.script.scene_numbers = !app.script.scene_numbers;
+    app.dirty = true;
+    app.status = if app.script.scene_numbers {
+        "Scene numbers on (shooting script).".into()
+    } else {
+        "Scene numbers off (spec script).".into()
+    };
+}
+
 fn clamp(app: &mut AppState) {
     undo::clamp(app);
 }
@@ -158,7 +168,10 @@ fn current_text_mut(app: &mut AppState) -> &mut String {
 fn handle_editor(app: &mut AppState, action: Action, key: KeyEvent) {
     match action {
         Action::Quit => request_quit(app),
-        Action::Help => app.overlay = Overlay::Help,
+        Action::Help => {
+            app.help_scroll = 0;
+            app.overlay = Overlay::Help;
+        }
         Action::OpenCommandPalette => {
             app.overlay = Overlay::CommandPalette(PaletteState {
                 query: TextInput::default(),
@@ -173,6 +186,7 @@ fn handle_editor(app: &mut AppState, action: Action, key: KeyEvent) {
                 "Outline hidden.".into()
             };
         }
+        Action::ToggleSceneNumbers => toggle_scene_numbers(app),
         Action::FocusOutline => {
             if app.outline_open {
                 app.focus = Focus::Outline;
@@ -1310,6 +1324,12 @@ fn handle_help(app: &mut AppState, action: Action) {
     match action {
         Action::Escape | Action::Help | Action::Enter => app.overlay = Overlay::None,
         Action::Quit => request_quit(app),
+        Action::MoveUp => app.help_scroll = app.help_scroll.saturating_sub(1),
+        Action::MoveDown => app.help_scroll = app.help_scroll.saturating_add(1),
+        Action::PageUp => app.help_scroll = app.help_scroll.saturating_sub(8),
+        Action::PageDown => app.help_scroll = app.help_scroll.saturating_add(8),
+        Action::LineStart => app.help_scroll = 0,
+        Action::LineEnd => app.help_scroll = u16::MAX,
         _ => {}
     }
 }
@@ -1428,7 +1448,9 @@ fn dispatch_command(app: &mut AppState, id: CommandId) {
         Action::ToggleOutline => {
             app.outline_open = !app.outline_open;
         }
+        Action::ToggleSceneNumbers => toggle_scene_numbers(app),
         Action::Help => {
+            app.help_scroll = 0;
             app.overlay = Overlay::Help;
         }
         Action::Quit => request_quit(app),

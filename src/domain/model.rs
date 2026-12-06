@@ -18,75 +18,89 @@ impl Paper {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ElementKind {
     SceneHeading,
+    Subheader,
     Action,
     Character,
     Parenthetical,
     Dialogue,
-    Transition,
+    TransitionLeft,
+    #[serde(alias = "Transition")]
+    TransitionRight,
 }
 
 impl ElementKind {
     pub fn label(self) -> &'static str {
         match self {
             ElementKind::SceneHeading => "Scene Heading",
+            ElementKind::Subheader => "Subheader",
             ElementKind::Action => "Action",
             ElementKind::Character => "Character",
             ElementKind::Parenthetical => "Parenthetical",
             ElementKind::Dialogue => "Dialogue",
-            ElementKind::Transition => "Transition",
+            ElementKind::TransitionLeft => "Transition Left",
+            ElementKind::TransitionRight => "Transition Right",
         }
     }
-    pub fn all() -> [ElementKind; 6] {
+    pub fn all() -> [ElementKind; 8] {
         [
             ElementKind::SceneHeading,
+            ElementKind::Subheader,
             ElementKind::Action,
             ElementKind::Character,
             ElementKind::Parenthetical,
             ElementKind::Dialogue,
-            ElementKind::Transition,
+            ElementKind::TransitionLeft,
+            ElementKind::TransitionRight,
         ]
     }
     pub fn index(self) -> usize {
         match self {
             ElementKind::SceneHeading => 0,
-            ElementKind::Action => 1,
-            ElementKind::Character => 2,
-            ElementKind::Parenthetical => 3,
-            ElementKind::Dialogue => 4,
-            ElementKind::Transition => 5,
+            ElementKind::Subheader => 1,
+            ElementKind::Action => 2,
+            ElementKind::Character => 3,
+            ElementKind::Parenthetical => 4,
+            ElementKind::Dialogue => 5,
+            ElementKind::TransitionLeft => 6,
+            ElementKind::TransitionRight => 7,
         }
     }
     pub fn next(self) -> Self {
         use ElementKind::*;
         match self {
-            SceneHeading => Action,
+            SceneHeading => Subheader,
+            Subheader => Action,
             Action => Character,
             Character => Parenthetical,
             Parenthetical => Dialogue,
-            Dialogue => Transition,
-            Transition => SceneHeading,
+            Dialogue => TransitionLeft,
+            TransitionLeft => TransitionRight,
+            TransitionRight => SceneHeading,
         }
     }
     pub fn prev(self) -> Self {
         use ElementKind::*;
         match self {
-            SceneHeading => Transition,
-            Action => SceneHeading,
+            SceneHeading => TransitionRight,
+            Subheader => SceneHeading,
+            Action => Subheader,
             Character => Action,
             Parenthetical => Character,
             Dialogue => Parenthetical,
-            Transition => Dialogue,
+            TransitionLeft => Dialogue,
+            TransitionRight => TransitionLeft,
         }
     }
     pub fn smart_next(self) -> Self {
         use ElementKind::*;
         match self {
             SceneHeading => Action,
+            Subheader => Action,
             Character => Dialogue,
             Parenthetical => Dialogue,
             Dialogue => Action,
             Action => Action,
-            Transition => SceneHeading,
+            TransitionLeft | TransitionRight => SceneHeading,
         }
     }
     pub fn from_index(i: usize) -> Self {
@@ -95,21 +109,25 @@ impl ElementKind {
     pub fn hint(self) -> &'static str {
         match self {
             ElementKind::SceneHeading => "INT./EXT. LOCATION - TIME",
+            ElementKind::Subheader => "MINI-SLUG OR TIME JUMP",
             ElementKind::Action => "Describe what is seen/heard.",
             ElementKind::Character => "CHARACTER NAME (ALL CAPS)",
             ElementKind::Parenthetical => "(tone or direction)",
             ElementKind::Dialogue => "Spoken words.",
-            ElementKind::Transition => "CUT TO:",
+            ElementKind::TransitionLeft => "FADE IN:",
+            ElementKind::TransitionRight => "CUT TO:",
         }
     }
     pub fn placeholder(self) -> &'static str {
         match self {
             ElementKind::SceneHeading => "INT. LOCATION - DAY",
+            ElementKind::Subheader => "LATER",
             ElementKind::Action => "Write action...",
             ElementKind::Character => "CHARACTER NAME",
             ElementKind::Parenthetical => "(quietly)",
             ElementKind::Dialogue => "Dialogue...",
-            ElementKind::Transition => "CUT TO:",
+            ElementKind::TransitionLeft => "FADE IN:",
+            ElementKind::TransitionRight => "CUT TO:",
         }
     }
 }
@@ -127,6 +145,16 @@ impl Element {
             text: String::new(),
         }
     }
+}
+
+fn scene_numbers_default() -> bool {
+    true
+}
+
+pub fn is_fade_in_text(text: &str) -> bool {
+    text.trim()
+        .trim_end_matches(':')
+        .eq_ignore_ascii_case("FADE IN")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -152,6 +180,8 @@ impl Default for TitlePage {
 pub struct Script {
     pub version: u32,
     pub paper: Paper,
+    #[serde(default = "scene_numbers_default")]
+    pub scene_numbers: bool,
     pub title_page: TitlePage,
     pub elements: Vec<Element>,
 }
@@ -161,6 +191,7 @@ impl Default for Script {
         Self {
             version: 1,
             paper: Paper::Letter,
+            scene_numbers: false,
             title_page: TitlePage::default(),
             elements: vec![
                 Element {

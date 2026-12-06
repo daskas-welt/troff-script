@@ -1,4 +1,4 @@
-use crate::domain::model::{Element, ElementKind, Paper, Script};
+use crate::domain::model::{is_fade_in_text, Element, ElementKind, Paper, Script};
 use anyhow::{anyhow, Context, Result};
 use std::env;
 use std::ffi::OsString;
@@ -261,23 +261,32 @@ pub fn render_troff(script: &Script) -> String {
     push_title_page(&mut out, script);
     if !script.elements.is_empty() {
         out.push_str(".bp\n");
+        if !starts_with_fade_in(script) {
+            out.push_str(".FI\nFADE IN:\n");
+        }
         let mut scene_no = 0;
         for el in &script.elements {
-            push_element(&mut out, el, &mut scene_no);
+            push_element(&mut out, el, &mut scene_no, script.scene_numbers);
         }
     }
     out
 }
 
+fn starts_with_fade_in(script: &Script) -> bool {
+    script
+        .elements
+        .first()
+        .is_some_and(|el| is_fade_in_text(&el.text))
+}
+
 fn push_preamble(out: &mut String, paper: Paper) {
-    let (w, h, pl, ll, tab, ch, pa_in, pa_ll, dl_in, dl_ll) = match paper {
+    let (w, h, pl, ll, ch, pa_in, pa_ll, dl_in, dl_ll, tr_in) = match paper {
         Paper::Letter => (
-            "8.5i", "11i", "10i", "6i", "5.93i", "2.6944i", "2.0972i", "4.0972i", "1.4028i",
-            "4.6944i",
+            "8.5i", "11i", "9.8i", "6i", "2i", "1.5i", "4i", "1i", "4.5i", "4i",
         ),
         Paper::A4 => (
-            "210m", "297m", "10.69i", "5.77i", "5.70i", "2.4722i", "1.8889i", "3.8811i", "1.2917i",
-            "4.4783i",
+            "210m", "297m", "10.49i", "5.77i", "1.9233i", "1.4425i", "3.8467i", "0.9617i",
+            "4.3275i", "3.8467i",
         ),
     };
     out.push_str(&format!(
@@ -287,7 +296,7 @@ fn push_preamble(out: &mut String, paper: Paper) {
 .ll {ll}
 .lt {ll}
 .nr LL {ll}
-.ta {tab}R
+.ta {ll}R
 .ps 12
 .vs 14
 .fam C
@@ -296,9 +305,11 @@ fn push_preamble(out: &mut String, paper: Paper) {
 .nh
 .ad l
 .de HD
-.  sp 30p
-.  tl '''\\n%.'
-.  sp 22p
+'  sp 30p
+.  nr PAGENO \\n%-1
+.  if \\n%>2 .tl '''\\n[PAGENO].'
+.  if \\n%<3 'sp 14p
+'  sp 22p
 .  nr ATTOP 1
 ..
 .de SH
@@ -350,10 +361,28 @@ fn push_preamble(out: &mut String, paper: Paper) {
 .  br
 .  if \\n[ATTOP]=0 .sp 1
 .  nr ATTOP 0
+.  in {tr_in}
+.  ll \\n[LL]u
+.  ad r
+.  ft CR
+..
+.de FI
+.  br
+.  if \\n[ATTOP]=0 .sp 1
+.  nr ATTOP 0
 .  in 0
 .  ti 0
 .  ll \\n[LL]u
-.  ad r
+.  ad l
+.  ft CR
+..
+.de TL
+.  br
+.  if \\n[ATTOP]=0 .sp 1
+.  nr ATTOP 0
+.  in {tr_in}
+.  ll \\n[LL]u
+.  ad l
 .  ft CR
 ..
 .de CT
@@ -376,12 +405,12 @@ fn push_preamble(out: &mut String, paper: Paper) {
 ."#,
         pl = pl,
         ll = ll,
-        tab = tab,
         ch = ch,
         pa_in = pa_in,
         pa_ll = pa_ll,
         dl_in = dl_in,
         dl_ll = dl_ll,
+        tr_in = tr_in,
         paper = match paper {
             Paper::Letter => "US Letter",
             Paper::A4 => "A4",
@@ -428,7 +457,7 @@ fn push_title_page(out: &mut String, script: &Script) {
     out.push('\n');
     out.push_str(".wh 0 HD\n");
     if !tp.contact.is_empty() {
-        out.push_str(".sp |9.61i\n");
+        out.push_str(".sp |8.5i\n");
         for line in &tp.contact {
             if !line.trim().is_empty() {
                 out.push_str(".CL\n");
@@ -439,12 +468,14 @@ fn push_title_page(out: &mut String, script: &Script) {
     }
 }
 
-fn push_element(out: &mut String, el: &Element, scene_no: &mut usize) {
+fn push_element(out: &mut String, el: &Element, scene_no: &mut usize, scene_numbers: bool) {
     let text = el.text.replace("\r\n", "\n");
     let lines: Vec<&str> = text.split('\n').collect();
     match el.kind {
         ElementKind::SceneHeading => {
-            *scene_no += 1;
+            if scene_numbers {
+                *scene_no += 1;
+            }
             let number = scene_no.to_string();
             out.push_str(".SH\n");
             for (i, line) in lines.iter().enumerate() {
@@ -453,10 +484,21 @@ fn push_element(out: &mut String, el: &Element, scene_no: &mut usize) {
                     out.push_str(".br\n");
                 }
                 out.push_str(&esc(&t));
-                if i == 0 {
+                if scene_numbers && i == 0 {
                     out.push('\t');
                     out.push_str(&number);
                 }
+                out.push('\n');
+            }
+        }
+        ElementKind::Subheader => {
+            out.push_str(".SH\n");
+            for (i, line) in lines.iter().enumerate() {
+                let t = line.trim().to_uppercase();
+                if i > 0 {
+                    out.push_str(".br\n");
+                }
+                out.push_str(&esc(&t));
                 out.push('\n');
             }
         }
@@ -504,7 +546,22 @@ fn push_element(out: &mut String, el: &Element, scene_no: &mut usize) {
                 out.push('\n');
             }
         }
-        ElementKind::Transition => {
+        ElementKind::TransitionLeft => {
+            out.push_str(if is_fade_in_text(&el.text) {
+                ".FI\n"
+            } else {
+                ".TL\n"
+            });
+            for (i, line) in lines.iter().enumerate() {
+                let t = line.trim().to_uppercase();
+                if i > 0 {
+                    out.push_str(".br\n");
+                }
+                out.push_str(&esc(&t));
+                out.push('\n');
+            }
+        }
+        ElementKind::TransitionRight => {
             out.push_str(".TR\n");
             for (i, line) in lines.iter().enumerate() {
                 let t = line.trim().to_uppercase();

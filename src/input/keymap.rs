@@ -32,7 +32,11 @@ pub fn map(key: KeyEvent, text_mode: bool) -> Action {
             KeyCode::Char('4') => Action::SetKind(3),
             KeyCode::Char('5') => Action::SetKind(4),
             KeyCode::Char('6') => Action::SetKind(5),
+            KeyCode::Char('7') => Action::SetKind(6),
+            KeyCode::Char('8') => Action::SetKind(7),
             KeyCode::Enter => Action::SoftEnter,
+            KeyCode::Left => Action::SetKind(6),
+            KeyCode::Right => Action::SetKind(7),
             _ => Action::None,
         };
     }
@@ -72,6 +76,18 @@ pub fn map(key: KeyEvent, text_mode: bool) -> Action {
 mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    #[test]
+    fn alt_arrows_and_numbers_set_transition_side() {
+        let left = KeyEvent::new(KeyCode::Left, KeyModifiers::ALT);
+        let right = KeyEvent::new(KeyCode::Right, KeyModifiers::ALT);
+        let seven = KeyEvent::new(KeyCode::Char('7'), KeyModifiers::ALT);
+        let eight = KeyEvent::new(KeyCode::Char('8'), KeyModifiers::ALT);
+        assert_eq!(map(left, false), Action::SetKind(6));
+        assert_eq!(map(right, false), Action::SetKind(7));
+        assert_eq!(map(seven, false), Action::SetKind(6));
+        assert_eq!(map(eight, false), Action::SetKind(7));
+    }
 
     #[test]
     fn ctrl_shift_s_is_save_as() {

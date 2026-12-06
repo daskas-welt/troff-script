@@ -1,6 +1,7 @@
 {
   "version": 1,
   "paper": "Letter",
+  "scene_numbers": false,
   "title_page": {
     "title": "THE LAST FERRY",
     "written_by": "Written by",
@@ -11,6 +12,7 @@
     ]
   },
   "elements": [
+    { "kind": "TransitionLeft", "text": "FADE IN:" },
     { "kind": "SceneHeading", "text": "INT. HOTEL BAR, TOKYO - NIGHT" },
     { "kind": "Action", "text": "Neon through the window. BOB, sixty, tie undone, nurses a whisky he did not order." },
     { "kind": "Character", "text": "CHARLOTTE" },
@@ -19,7 +21,6 @@
     { "kind": "Character", "text": "BOB" },
     { "kind": "Dialogue", "text": "I haven't slept since Thursday. Which Thursday, I couldn't tell you." },
     { "kind": "Action", "text": "She almost smiles. He almost stays." },
-    { "kind": "Transition", "text": "CUT TO:" },
     { "kind": "SceneHeading", "text": "EXT. TOKYO STREET - DAWN" },
     { "kind": "Action", "text": "The city wakes up whether anyone asked it to." }
   ]

@@ -2,9 +2,9 @@ pub mod theme;
 
 use crate::app::action::{command_items, CommandItem};
 use crate::app::state::*;
-use crate::domain::model::{ElementKind, Paper};
+use crate::domain::model::{is_fade_in_text, ElementKind, Paper};
 use crate::support::width::{
-    char_count, display_col_at_char, truncate_to_width_ellipsis, wrap_by_width,
+    char_count, display_col_at_char, display_width, truncate_to_width_ellipsis, wrap_by_width,
 };
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::Modifier;
@@ -52,16 +52,20 @@ pub fn draw(f: &mut Frame, app: &mut AppState) {
     draw_status(f, app, status, &t);
     draw_footer(f, app, footer, &t);
 
-    match &app.overlay {
-        Overlay::None => {}
-        Overlay::CommandPalette(p) => draw_palette(f, app, p, &t),
-        Overlay::Jump(j) => draw_jump(f, app, j, &t),
-        Overlay::Details(d) => draw_details(f, d, &t),
-        Overlay::Export(e) => draw_export(f, e, &t),
-        Overlay::FilePicker(p) => draw_picker(f, p, &t),
-        Overlay::Confirm(c) => draw_confirm(f, c, &t),
-        Overlay::Help => draw_help(f, &t),
-        Overlay::Message(m) => draw_message(f, m, &t),
+    if matches!(&app.overlay, Overlay::Help) {
+        draw_help(f, app, &t);
+    } else {
+        match &app.overlay {
+            Overlay::None => {}
+            Overlay::CommandPalette(p) => draw_palette(f, app, p, &t),
+            Overlay::Jump(j) => draw_jump(f, app, j, &t),
+            Overlay::Details(d) => draw_details(f, d, &t),
+            Overlay::Export(e) => draw_export(f, e, &t),
+            Overlay::FilePicker(p) => draw_picker(f, p, &t),
+            Overlay::Confirm(c) => draw_confirm(f, c, &t),
+            Overlay::Help => {}
+            Overlay::Message(m) => draw_message(f, m, &t),
+        }
     }
 
     // narrow outline overlay
@@ -235,12 +239,14 @@ fn draw_outline(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
 fn layout_for(kind: ElementKind, content_w: usize) -> (usize, usize, bool) {
     let w = content_w.saturating_sub(10);
     match kind {
-        ElementKind::SceneHeading => (0, w, true),
+        ElementKind::SceneHeading | ElementKind::Subheader => (0, w, true),
         ElementKind::Action => (0, w, false),
-        ElementKind::Character => ((w * 2 / 10).max(6), (w * 6 / 10).max(10), true),
-        ElementKind::Parenthetical => ((w * 2 / 10).max(6), (w * 4 / 10).max(10), false),
-        ElementKind::Dialogue => ((w * 15 / 100).max(4), (w * 55 / 100).max(10), false),
-        ElementKind::Transition => (0, w.saturating_sub(2), true),
+        ElementKind::Character => ((w * 33 / 100).max(6), (w * 67 / 100).max(10), true),
+        ElementKind::Parenthetical => ((w * 25 / 100).max(6), (w * 42 / 100).max(10), false),
+        ElementKind::Dialogue => ((w * 17 / 100).max(4), (w * 58 / 100).max(10), false),
+        ElementKind::TransitionLeft | ElementKind::TransitionRight => {
+            (0, w.saturating_sub(2), true)
+        }
     }
 }
 
@@ -289,9 +295,20 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
 
     let mut lines: Vec<Line> = Vec::new();
     let mut cursor_pos: Option<(u16, u16)> = None;
+    let mut scene_no = 0usize;
 
     for (idx, el) in app.script.elements.iter().enumerate() {
-        let (indent, max_w, caps) = layout_for(el.kind, content.width as usize);
+        let is_scene_heading = el.kind == ElementKind::SceneHeading;
+        if is_scene_heading {
+            scene_no += 1;
+        }
+        let transition_right = el.kind == ElementKind::TransitionRight;
+        let (mut indent, mut max_w, caps) = layout_for(el.kind, content.width as usize);
+        if el.kind == ElementKind::TransitionLeft && !is_fade_in_text(&el.text) {
+            let w = (content.width as usize).saturating_sub(10);
+            indent = (w * 67 / 100).max(6);
+            max_w = (w * 33 / 100).max(10);
+        }
         let raw = if caps {
             el.text.to_uppercase()
         } else {
@@ -309,6 +326,7 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
             lines.push(Line::from(""));
         } // generous spacing
 
+        let mut last_text_gap = 0usize;
         for (wi, wline) in wrapped.iter().enumerate() {
             let mut spans: Vec<Span> = Vec::new();
             let gutter = if is_sel && wi == 0 { " ▸ " } else { "   " };
@@ -318,6 +336,16 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
             ));
             let pad = " ".repeat(indent);
             spans.push(Span::raw(pad.clone()));
+            let text_gap = if transition_right {
+                let used = 3 + indent + display_width(wline);
+                (content.width as usize).saturating_sub(used).max(1)
+            } else {
+                0
+            };
+            last_text_gap = text_gap;
+            if text_gap > 0 {
+                spans.push(Span::raw(" ".repeat(text_gap)));
+            }
             let mut style = if is_sel { t.strong() } else { t.fg() };
             if raw.is_empty() {
                 style = if is_sel {
@@ -327,7 +355,17 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
                 };
             }
             spans.push(Span::styled(wline.clone(), style));
-            if is_sel && wi == 0 {
+            if app.script.scene_numbers && is_scene_heading && wi == 0 {
+                let number = scene_no.to_string();
+                let used = 3 + indent + display_width(wline);
+                let target = content.width as usize;
+                let gap = target.saturating_sub(used + display_width(&number)).max(1);
+                spans.push(Span::raw(" ".repeat(gap)));
+                spans.push(Span::styled(
+                    number,
+                    if is_sel { t.strong() } else { t.fg() },
+                ));
+            } else if is_sel && wi == 0 && !transition_right {
                 let chip = format!("  {}", el.kind.label().to_lowercase());
                 spans.push(Span::styled(chip, t.muted()));
             }
@@ -350,18 +388,24 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
                 if cur >= before_chars && cur <= before_chars + line_len_chars {
                     let col_in_line = cur - before_chars;
                     let col_w = display_col_at_char(wline, col_in_line);
-                    let x = 3 + indent as u16 + col_w as u16;
+                    let x = 3 + indent as u16 + text_gap as u16 + col_w as u16;
                     cursor_pos = Some((x, line_index as u16));
                 } else if wi == wrapped.len() - 1 && cursor_pos.is_none() {
                     let col_in_line = line_len_chars.min(cur.saturating_sub(before_chars));
                     let col_w = display_col_at_char(wline, col_in_line);
-                    cursor_pos = Some((3 + indent as u16 + col_w as u16, line_index as u16));
+                    cursor_pos = Some((
+                        3 + indent as u16 + text_gap as u16 + col_w as u16,
+                        line_index as u16,
+                    ));
                 }
             }
             lines.push(Line::from(spans));
         }
         if is_sel && cursor_pos.is_none() {
-            cursor_pos = Some((3 + indent as u16, lines.len().saturating_sub(1) as u16));
+            cursor_pos = Some((
+                3 + indent as u16 + last_text_gap as u16,
+                lines.len().saturating_sub(1) as u16,
+            ));
         }
     }
 
@@ -400,25 +444,24 @@ fn draw_status(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
         "✓ saved"
     };
     let left = format!(
-        "  {dirty}   scene {scene_no}/{scene_total}   {}   block {}/{}",
+        "  {dirty}   {}   scene {scene_no}/{scene_total}   block {}/{}",
         el.kind.label().to_lowercase(),
         app.selected + 1,
         app.script.elements.len()
     );
-    let right = truncate_to_width_ellipsis(
-        &app.status,
-        area.width.saturating_sub(left.len() as u16 + 4) as usize,
-    );
+    let right_col = (display_width(&app.status) + 2)
+        .min(area.width.saturating_sub(10) as usize)
+        .max(10) as u16;
+    let left_col = area.width.saturating_sub(right_col);
+    let left_text = truncate_to_width_ellipsis(&left, left_col as usize);
+    let right_text = truncate_to_width_ellipsis(&app.status, right_col.saturating_sub(2) as usize);
     let cols = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Min(10),
-            Constraint::Length((right.len() + 2) as u16),
-        ])
+        .constraints([Constraint::Min(10), Constraint::Length(right_col)])
         .split(area);
-    f.render_widget(Paragraph::new(left).style(t.muted()), cols[0]);
+    f.render_widget(Paragraph::new(left_text).style(t.muted()), cols[0]);
     f.render_widget(
-        Paragraph::new(format!("{right}  "))
+        Paragraph::new(format!("{right_text}  "))
             .style(t.muted())
             .alignment(Alignment::Right),
         cols[1],
@@ -444,7 +487,7 @@ fn draw_footer(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
             ConfirmKind::SaveBefore(_) => "  S/Enter save   D discard   C/Esc cancel",
             ConfirmKind::Overwrite => "  Y/Enter overwrite   N/Esc cancel",
         },
-        Overlay::Help => "  Enter/Esc close",
+        Overlay::Help => "  ↑↓ scroll   PgUp/PgDn page   Enter/Esc close",
         Overlay::Message(_) => "  Enter/Esc close",
         Overlay::None => {
             if app.focus == Focus::Outline {
@@ -891,8 +934,8 @@ fn draw_message(f: &mut Frame, m: &MessageState, t: &Theme) {
     );
 }
 
-fn draw_help(f: &mut Frame, t: &Theme) {
-    let area = centered(f.area(), 78, 80);
+fn draw_help(f: &mut Frame, app: &mut AppState, t: &Theme) {
+    let area = centered(f.area(), 95, 96);
     f.render_widget(Clear, area);
     let block = overlay_block("Help", t);
     let inner = block.inner(area);
@@ -900,7 +943,9 @@ fn draw_help(f: &mut Frame, t: &Theme) {
     let lines = vec![
         Line::from(Span::styled("  Write", t.strong())),
         Line::from("  Type to write. Enter makes the next block (smart type)."),
-        Line::from("  Tab / Shift+Tab cycles element type.  Alt+1..6 sets type directly."),
+        Line::from(
+            "  Tab/Shift+Tab cycles type. Alt+1..8 sets type. Alt+Left/Right picks transition side.",
+        ),
         Line::from("  Shift+Enter inserts a line break inside a block."),
         Line::from(""),
         Line::from(Span::styled("  Navigate", t.strong())),
@@ -913,8 +958,8 @@ fn draw_help(f: &mut Frame, t: &Theme) {
         Line::from("  Ctrl+Z  Undo            Ctrl+Y  Redo            ?       Help"),
         Line::from(""),
         Line::from(Span::styled("  Element types", t.strong())),
-        Line::from("  1 Scene Heading   2 Action      3 Character"),
-        Line::from("  4 Parenthetical   5 Dialogue    6 Transition"),
+        Line::from("  1 Scene Heading   2 Subheader   3 Action   4 Character"),
+        Line::from("  5 Parenthetical   6 Dialogue    7 Transition Left   8 Transition Right"),
         Line::from(""),
         Line::from(Span::styled("  Notes", t.muted())),
         Line::from(Span::styled(
@@ -926,5 +971,172 @@ fn draw_help(f: &mut Frame, t: &Theme) {
             t.muted(),
         )),
     ];
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let total_lines: usize = lines
+        .iter()
+        .map(|line| {
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            wrap_by_width(&text, inner.width.max(1) as usize).len()
+        })
+        .sum();
+    let max_scroll = total_lines.saturating_sub(inner.height as usize) as u16;
+    app.help_scroll = app.help_scroll.min(max_scroll);
+    f.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((app.help_scroll, 0)),
+        inner,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::model::Element;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+    #[test]
+    fn scene_number_is_rendered_at_the_right_edge() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        app.script.scene_numbers = true;
+        app.script.elements = vec![Element {
+            kind: ElementKind::SceneHeading,
+            text: "INT. ROOM - DAY".into(),
+        }];
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let buffer = terminal.backend().buffer();
+        let width = buffer.area().width;
+        let mut found = false;
+        for y in 0..buffer.area().height {
+            let row: String = (0..width)
+                .map(|x| buffer.cell((x, y)).unwrap().symbol())
+                .collect();
+            if row.contains("INT. ROOM - DAY") {
+                let visible = row.trim_end_matches('│').trim_end();
+                assert!(visible.ends_with('1'), "row: {row:?}");
+                found = true;
+            }
+        }
+        assert!(found, "scene heading row not rendered");
+    }
+
+    #[test]
+    fn transition_types_control_horizontal_edge() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        app.script.elements = vec![
+            Element {
+                kind: ElementKind::Action,
+                text: "Action.".into(),
+            },
+            Element {
+                kind: ElementKind::TransitionRight,
+                text: "CUT TO:".into(),
+            },
+        ];
+        app.selected = 1;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let row = transition_row(&mut terminal);
+        let visible = row.trim_matches('│').trim_end();
+        assert!(visible.ends_with("CUT TO:"), "row: {row:?}");
+        let text_start = visible.find("CUT TO:").unwrap();
+        assert!(text_start > 40, "row: {row:?}");
+
+        app.script.elements[1].kind = ElementKind::TransitionLeft;
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let row = transition_row(&mut terminal);
+        let visible = row.trim_matches('│').trim_end();
+        let text_start = visible.find("CUT TO:").unwrap();
+        assert!(text_start > 40 && text_start < 60, "row: {row:?}");
+    }
+
+    #[test]
+    fn transition_right_label_visible_at_minimum_width() {
+        let mut app = AppState::new();
+        app.term_w = 60;
+        app.term_h = 16;
+        app.script.elements = vec![Element {
+            kind: ElementKind::TransitionRight,
+            text: "CUT TO:".into(),
+        }];
+        app.status = "Type: Transition Right".into();
+
+        let backend = TestBackend::new(60, 16);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains("transition right"), "{screen}");
+        assert!(screen.contains("Transition Right"), "{screen}");
+    }
+
+    #[test]
+    fn help_shows_full_transition_labels_at_default_size() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Help;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains("Transition Left"), "{screen}");
+        assert!(screen.contains("Transition Right"), "{screen}");
+    }
+
+    #[test]
+    fn help_scroll_reveals_transition_labels_at_minimum_height() {
+        let mut app = AppState::new();
+        app.term_w = 60;
+        app.term_h = 16;
+        app.overlay = Overlay::Help;
+        app.help_scroll = 20;
+
+        let backend = TestBackend::new(60, 16);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains("Transition Left"), "{screen}");
+        assert!(screen.contains("Transition Right"), "{screen}");
+    }
+
+    fn screen_text(terminal: &mut Terminal<TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let width = buffer.area().width;
+        let mut out = String::new();
+        for y in 0..buffer.area().height {
+            for x in 0..width {
+                out.push_str(buffer.cell((x, y)).unwrap().symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    fn transition_row(terminal: &mut Terminal<TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let width = buffer.area().width;
+        for y in 0..buffer.area().height {
+            let row: String = (0..width)
+                .map(|x| buffer.cell((x, y)).unwrap().symbol())
+                .collect();
+            if row.contains("CUT TO:") {
+                return row;
+            }
+        }
+        panic!("transition row not rendered");
+    }
 }
