@@ -41,7 +41,7 @@ pub fn draw(f: &mut Frame, app: &mut AppState) {
     if show_outline {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Length(28), Constraint::Min(40)])
+            .constraints([Constraint::Percentage(25), Constraint::Percentage(75)])
             .split(main);
         draw_outline(f, app, cols[0], &t);
         draw_editor(f, app, cols[1], &t);
@@ -1024,6 +1024,25 @@ mod tests {
             }
         }
         assert!(found, "scene heading row not rendered");
+    }
+
+    #[test]
+    fn outline_uses_quarter_width() {
+        let mut app = AppState::new();
+        app.term_w = 120;
+        app.term_h = 24;
+        app.script.elements = vec![Element {
+            kind: ElementKind::SceneHeading,
+            text: "INT. ROOM - DAY".into(),
+        }];
+
+        let backend = TestBackend::new(120, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer.cell((29, 2)).unwrap().symbol(), "┐");
+        assert_eq!(buffer.cell((30, 2)).unwrap().symbol(), "┌");
     }
 
     #[test]
