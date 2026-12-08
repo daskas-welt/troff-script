@@ -1,12 +1,11 @@
 # troff-script
 
-A keyboard-first, monochrome TUI screenplay editor (Rust + Ratatui). Write semantic screenplay blocks; export layout-accurate PDF via Troff/groff.
+A keyboard-first, monochrome TUI screenplay editor (Rust + Ratatui). Write semantic screenplay blocks; export layout-accurate PDF with a built-in renderer (troff source saved alongside).
 
 ## Requirements
 - Rust toolchain (stable)
 - UTF-8 terminal, minimum **60x16** (responsive; outline auto-hides on narrow widths)
-- `groff` for PDF export (`sudo apt install groff`)
-- `ghostscript` plus Courier New for exact font embedding (`sudo apt install ghostscript ttf-mscorefonts-installer`); falls back to groff Courier if unavailable
+- PDF export is built in (no groff or Ghostscript needed)
 
 ## Run
 ```bash
@@ -57,4 +56,4 @@ PDF export follows the standard layout described in Natasha Likimani's "Basics o
 - Movie scripts only (v1). No Fountain, spellcheck, dual dialogue, revisions.
 - No dedicated Shot element; write shots as Action. The 90-120 page length guideline is not enforced.
 - Keyboard-first (no mouse in v1).
-- Export requires `groff` installed on PATH. Courier New embedding uses Ghostscript when available; otherwise the PDF falls back to groff Courier.
+- PDF export is built in and renders with the built-in Courier font; no groff or Ghostscript install. A `.troff` source file is saved alongside.

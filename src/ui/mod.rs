@@ -806,7 +806,7 @@ fn draw_export(f: &mut Frame, e: &ExportState, t: &Theme) {
     let note = if e.busy {
         format!("  {}", e.progress)
     } else {
-        "  Requires groff installed. PDF is the layout-accurate output.".into()
+        "  Built-in PDF export. PDF is the layout-accurate output.".into()
     };
     f.render_widget(
         Paragraph::new(note).style(if e.busy { t.warn() } else { t.muted() }),
@@ -963,7 +963,7 @@ fn draw_help(f: &mut Frame, app: &mut AppState, t: &Theme) {
         Line::from(""),
         Line::from(Span::styled("  Notes", t.muted())),
         Line::from(Span::styled(
-            "  Export needs groff: sudo apt install groff",
+            "  Export is built in; no external tools required.",
             t.muted(),
         )),
         Line::from(Span::styled(

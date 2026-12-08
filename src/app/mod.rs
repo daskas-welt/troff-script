@@ -1019,7 +1019,7 @@ fn poll_job(app: &mut AppState) {
                 lines: vec![
                     format!("! {err}"),
                     "".into(),
-                    "Next: install groff and Ghostscript, or choose another path.".into(),
+                    "Next: check the output path and try again.".into(),
                 ],
                 is_error: true,
             });
