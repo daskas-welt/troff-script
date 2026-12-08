@@ -341,3 +341,20 @@ fn preamble_macro_values_match_renderer_metrics() {
     assert!((m.character_indent_pt - 2.0 * 72.0).abs() < 0.01);
     assert!((m.dialogue_line_length_pt - 4.5 * 72.0).abs() < 0.01);
 }
+
+#[test]
+fn title_lines_starting_with_control_characters_are_escaped() {
+    let s = Script {
+        title_page: TitlePage {
+            title: "A\n.B".into(),
+            written_by: "Written by".into(),
+            author: "'Author".into(),
+            contact: vec![],
+        },
+        ..Default::default()
+    };
+    let t = render_troff(&s);
+    assert!(t.contains("\\&.B"), "{t}");
+    assert!(t.contains("\\&'Author"), "{t}");
+    assert!(troff_script::domain::pdf::parse(&t).is_ok(), "{t}");
+}

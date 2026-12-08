@@ -127,7 +127,7 @@ impl<'a> Paginator<'a> {
             ElementMacro::SceneHeading | ElementMacro::Action => {
                 (0.0, base_ll, Align::Left, true)
             }
-            ElementMacro::Character => (metrics.character_indent_pt, base_ll, Align::Left, false),
+            ElementMacro::Character => (metrics.character_indent_pt, base_ll, Align::Left, true),
             ElementMacro::Parenthetical => (
                 metrics.parenthetical_indent_pt,
                 metrics.parenthetical_line_length_pt,
@@ -150,6 +150,16 @@ impl<'a> Paginator<'a> {
             ElementMacro::TitleCenter => (0.0, base_ll, Align::Center, false),
             ElementMacro::ContactLeft => (0.0, base_ll, Align::Left, false),
         };
+
+        // `.SH` and `.CH` carry `.ne 2` in the preamble: keep the heading with
+        // the following line *and* the blank line that line's macro adds.
+        let keep_with_next = matches!(kind, ElementMacro::SceneHeading | ElementMacro::Character);
+        if keep_with_next && !self.pages.last().unwrap().lines.is_empty() {
+            let lines = 2.0 + if space_before { 1.0 } else { 0.0 };
+            if self.y + lines * self.leading > self.page_length {
+                self.start_next_page();
+            }
+        }
 
         if space_before && !self.at_top {
             self.y += self.leading;
@@ -182,9 +192,7 @@ impl<'a> Paginator<'a> {
     }
 
     fn emit(&mut self, text: &str, tail: Option<&str>) {
-        if self.y + self.leading > self.page_length
-            && !self.pages.last().unwrap().lines.is_empty()
-        {
+        if self.y > self.page_length && !self.pages.last().unwrap().lines.is_empty() {
             self.start_next_page();
         }
 
@@ -288,6 +296,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::domain::model::Paper;
+    use crate::domain::pdf::parse;
     use crate::domain::pdf::parse::SpaceAmount;
 
     fn metrics() -> PageMetrics {
@@ -369,7 +378,7 @@ mod tests {
     #[test]
     fn keep_two_moves_a_heading_to_the_next_page() {
         let mut items = vec![Item::Element(ElementMacro::Action)];
-        for i in 0..48 {
+        for i in 0..49 {
             items.push(Item::Text(format!("line {i}")));
             items.push(Item::Break);
         }
@@ -455,5 +464,67 @@ mod tests {
         assert_eq!(pages[3].header.as_ref().map(|s| s.text.as_str()), Some("3"));
         assert!((pages[1].lines[0].y_pt - 44.0).abs() < 0.01);
         assert!((pages[2].lines[0].y_pt - 52.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn character_cue_has_a_blank_line_before_it() {
+        let items = vec![
+            Item::Element(ElementMacro::Action),
+            Item::Text("Action.".into()),
+            Item::Break,
+            Item::Element(ElementMacro::Character),
+            Item::Text("BOB".into()),
+            Item::Break,
+            Item::Element(ElementMacro::Dialogue),
+            Item::Text("Hi.".into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        let lines = &pages[0].lines;
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!((lines[1].y_pt - lines[0].y_pt - 28.0).abs() < 0.01, "{lines:?}");
+        assert!((lines[2].y_pt - lines[1].y_pt - 14.0).abs() < 0.01, "{lines:?}");
+    }
+
+    #[test]
+    fn scene_heading_moves_with_its_action_at_page_bottom() {
+        use crate::domain::export::render_troff;
+        use crate::domain::model::{Element, ElementKind, Script};
+
+        let mut elements = Vec::new();
+        for i in 0..22 {
+            elements.push(Element {
+                kind: ElementKind::Action,
+                text: format!("Action {i}."),
+            });
+        }
+        elements.push(Element {
+            kind: ElementKind::SceneHeading,
+            text: "INT. END - DAY".into(),
+        });
+        elements.push(Element {
+            kind: ElementKind::Action,
+            text: "Last.".into(),
+        });
+
+        let script = Script {
+            elements,
+            ..Default::default()
+        };
+        let items = parse(&render_troff(&script)).unwrap();
+        let pages = paginate(&items, &metrics());
+
+        for page in &pages {
+            let has_heading = page
+                .lines
+                .iter()
+                .any(|line| line.segments.iter().any(|s| s.text.contains("INT. END")));
+            if has_heading {
+                let has_action = page
+                    .lines
+                    .iter()
+                    .any(|line| line.segments.iter().any(|s| s.text == "Last."));
+                assert!(has_action, "heading stranded without its action: {page:?}");
+            }
+        }
     }
 }

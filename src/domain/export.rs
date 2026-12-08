@@ -189,12 +189,29 @@ fn push_preamble(out: &mut String, paper: Paper) {
 
 fn esc(s: &str) -> String {
     let mut r = String::new();
+    let mut line_start = true;
     for c in s.chars() {
         match c {
-            '\\' => r.push_str("\\\\"),
-            '.' if r.is_empty() => r.push_str("\\&."),
-            '\'' if r.is_empty() => r.push_str("\\&'"),
-            _ => r.push(c),
+            '\\' => {
+                r.push_str("\\\\");
+                line_start = false;
+            }
+            '\n' => {
+                r.push('\n');
+                line_start = true;
+            }
+            '.' if line_start => {
+                r.push_str("\\&.");
+                line_start = false;
+            }
+            '\'' if line_start => {
+                r.push_str("\\&'");
+                line_start = false;
+            }
+            _ => {
+                r.push(c);
+                line_start = false;
+            }
         }
     }
     if r.is_empty() {

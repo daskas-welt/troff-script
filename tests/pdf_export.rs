@@ -20,6 +20,64 @@ fn export_writes_troff_and_pdf_without_external_tools() {
     assert!(bytes.starts_with(b"%PDF-1."));
     let doc = lopdf::Document::load_mem(&bytes).unwrap();
     assert_eq!(doc.get_pages().len(), 2); // title page + screenplay page
+    let text = doc.extract_text(&[2]).unwrap();
+    assert!(text.contains("A room."), "{text}");
+}
+
+#[test]
+fn realistic_script_reaches_the_pdf() {
+    use troff_script::domain::model::{Element, ElementKind};
+
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("script.pdf");
+    let script = Script {
+        elements: vec![
+            Element {
+                kind: ElementKind::SceneHeading,
+                text: "INT. ROOM - DAY".into(),
+            },
+            Element {
+                kind: ElementKind::Action,
+                text: "A room.".into(),
+            },
+            Element {
+                kind: ElementKind::Character,
+                text: "BOB".into(),
+            },
+            Element {
+                kind: ElementKind::Parenthetical,
+                text: "quietly".into(),
+            },
+            Element {
+                kind: ElementKind::Dialogue,
+                text: "Hello.".into(),
+            },
+        ],
+        ..Default::default()
+    };
+
+    let result = export_pdf(&script, &out).unwrap();
+    let bytes = std::fs::read(&result.pdf_path).unwrap();
+    let doc = lopdf::Document::load_mem(&bytes).unwrap();
+    let text = doc.extract_text(&[2]).unwrap();
+    for expected in ["INT. ROOM - DAY", "A room.", "BOB", "(quietly)", "Hello."] {
+        assert!(text.contains(expected), "missing {expected}: {text}");
+    }
+}
+
+#[test]
+fn title_only_script_exports_one_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("title.pdf");
+    let script = Script {
+        elements: vec![],
+        ..Default::default()
+    };
+
+    let result = export_pdf(&script, &out).unwrap();
+    let bytes = std::fs::read(&result.pdf_path).unwrap();
+    let doc = lopdf::Document::load_mem(&bytes).unwrap();
+    assert_eq!(doc.get_pages().len(), 1);
 }
 
 #[test]
