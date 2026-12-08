@@ -1,6 +1,6 @@
 use crate::domain::layout::{chars_per_line, text_width_pt, PageMetrics, LEADING_PT};
 
-use super::parse::{Align, ElementMacro, Item, Setting, Unit};
+use super::parse::{Align, ElementMacro, Item, Setting, SpaceAmount, Unit};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
@@ -381,5 +381,78 @@ mod tests {
             .lines
             .iter()
             .any(|l| l.segments.iter().any(|s| s.text.contains("INT. END"))));
+    }
+
+    #[test]
+    fn scene_number_is_flush_right() {
+        let items = vec![
+            Item::Element(ElementMacro::SceneHeading),
+            Item::Text("INT. ROOM - DAY\t1".into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        let segs = &pages[0].lines[0].segments;
+        assert_eq!(segs.len(), 2);
+        assert!((segs[1].x_pt - (540.0 - 7.2)).abs() < 0.01, "{segs:?}");
+        assert_eq!(segs[1].text, "1");
+    }
+
+    #[test]
+    fn transition_right_aligns_to_right_edge() {
+        let items = vec![
+            Item::Element(ElementMacro::TransitionRight),
+            Item::Text("CUT TO:".into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        let seg = &pages[0].lines[0].segments[0];
+        assert!((seg.x_pt - (540.0 - text_width_pt("CUT TO:"))).abs() < 0.01);
+    }
+
+    #[test]
+    fn title_and_author_are_centered() {
+        let items = vec![
+            Item::Space(SpaceAmount {
+                value: 297.36,
+                unit: Unit::Points,
+            }),
+            Item::Element(ElementMacro::TitleCenter),
+            Item::Text("A NIGHT".into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        let line = &pages[0].lines[0];
+        assert!((line.y_pt - 297.36).abs() < 0.01);
+        let expected = 108.0 + (432.0 - text_width_pt("A NIGHT")) / 2.0;
+        assert!((line.segments[0].x_pt - expected).abs() < 0.01);
+    }
+
+    #[test]
+    fn title_contact_uses_absolute_position() {
+        let items = vec![
+            Item::Space(SpaceAmount {
+                value: 612.0,
+                unit: Unit::Absolute,
+            }),
+            Item::Element(ElementMacro::ContactLeft),
+            Item::Text("a@b.com".into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        assert!((pages[0].lines[0].y_pt - 612.0).abs() < 0.01);
+        assert!((pages[0].lines[0].segments[0].x_pt - 108.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn headers_skip_title_and_first_screenplay_page() {
+        let mut items = vec![Item::Element(ElementMacro::Action)];
+        for i in 0..220 {
+            items.push(Item::Text(format!("line {i}")));
+            items.push(Item::Break);
+        }
+        let pages = paginate(&items, &metrics());
+        assert!(pages.len() >= 4);
+        assert!(pages[0].header.is_none());
+        assert!(pages[1].header.is_none());
+        assert_eq!(pages[2].header.as_ref().map(|s| s.text.as_str()), Some("2"));
+        assert_eq!(pages[3].header.as_ref().map(|s| s.text.as_str()), Some("3"));
+        assert!((pages[1].lines[0].y_pt - 44.0).abs() < 0.01);
+        assert!((pages[2].lines[0].y_pt - 52.0).abs() < 0.01);
     }
 }
