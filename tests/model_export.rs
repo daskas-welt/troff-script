@@ -1,4 +1,5 @@
 use troff_script::domain::export::render_troff;
+use troff_script::domain::layout::PageMetrics;
 use troff_script::domain::model::{Element, ElementKind, Paper, Script, TitlePage};
 
 #[test]
@@ -323,4 +324,20 @@ fn legacy_transition_kind_loads_as_right() {
         .replace("\"TransitionRight\"", "\"Transition\"");
     let parsed: Script = serde_json::from_str(&j).unwrap();
     assert_eq!(parsed.elements[0].kind, ElementKind::TransitionRight);
+}
+
+#[test]
+fn preamble_macro_values_match_renderer_metrics() {
+    let s = Script {
+        paper: Paper::Letter,
+        ..Default::default()
+    };
+    let t = render_troff(&s);
+    for expected in [".  in 2i", ".  ll 4.5i", ".  in 1.5i", ".  ll 4i", ".  in 4i"] {
+        assert!(t.contains(expected), "missing {expected}");
+    }
+    assert!(t.contains(".ta 6iR"));
+    let m = PageMetrics::for_paper(Paper::Letter);
+    assert!((m.character_indent_pt - 2.0 * 72.0).abs() < 0.01);
+    assert!((m.dialogue_line_length_pt - 4.5 * 72.0).abs() < 0.01);
 }
