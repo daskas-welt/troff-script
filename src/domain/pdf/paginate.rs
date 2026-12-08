@@ -1,6 +1,6 @@
 use crate::domain::layout::{chars_per_line, text_width_pt, PageMetrics, LEADING_PT};
 
-use super::parse::{Align, ElementMacro, Item, Setting, SpaceAmount, Unit};
+use super::parse::{Align, ElementMacro, Item, Setting, Unit};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
@@ -288,6 +288,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::domain::model::Paper;
+    use crate::domain::pdf::parse::SpaceAmount;
 
     fn metrics() -> PageMetrics {
         PageMetrics::for_paper(Paper::Letter)
