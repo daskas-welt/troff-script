@@ -416,7 +416,7 @@ fn push_preamble(out: &mut String, paper: Paper) {
             Paper::A4 => "A4",
         }
     ));
-    out.push_str(&format!(".\" page {w}x{h}\n"));
+    out.push_str(&format!("\\\" page {w}x{h}\n"));
 }
 
 fn esc(s: &str) -> String {
