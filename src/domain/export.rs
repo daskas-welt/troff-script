@@ -28,22 +28,12 @@ pub fn render_troff(script: &Script) -> String {
     push_title_page(&mut out, script);
     if !script.elements.is_empty() {
         out.push_str(".bp\n");
-        if !starts_with_fade_in(script) {
-            out.push_str(".FI\nFADE IN:\n");
-        }
         let mut scene_no = 0;
         for el in &script.elements {
             push_element(&mut out, el, &mut scene_no, script.scene_numbers);
         }
     }
     out
-}
-
-fn starts_with_fade_in(script: &Script) -> bool {
-    script
-        .elements
-        .first()
-        .is_some_and(|el| is_fade_in_text(&el.text))
 }
 
 fn push_preamble(out: &mut String, paper: Paper) {

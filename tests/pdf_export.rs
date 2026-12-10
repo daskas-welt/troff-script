@@ -66,6 +66,26 @@ fn realistic_script_reaches_the_pdf() {
 }
 
 #[test]
+fn fade_in_is_not_added_to_the_pdf() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("script.pdf");
+    let script = Script {
+        elements: vec![Element {
+            kind: ElementKind::Action,
+            text: "A room.".into(),
+        }],
+        ..Default::default()
+    };
+
+    let result = export_pdf(&script, &out).unwrap();
+    let bytes = std::fs::read(&result.pdf_path).unwrap();
+    let doc = lopdf::Document::load_mem(&bytes).unwrap();
+    let text = doc.extract_text(&[2]).unwrap();
+    assert!(text.contains("A room."), "{text}");
+    assert!(!text.contains("FADE IN"), "{text}");
+}
+
+#[test]
 fn title_only_script_exports_one_page() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("title.pdf");

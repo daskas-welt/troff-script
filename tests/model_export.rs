@@ -235,6 +235,10 @@ fn transitions_support_left_and_right_alignment() {
                 kind: ElementKind::TransitionLeft,
                 text: "Smash cut:".into(),
             },
+            Element {
+                kind: ElementKind::TransitionLeft,
+                text: "Fade in from black:".into(),
+            },
         ],
         ..Default::default()
     };
@@ -243,6 +247,7 @@ fn transitions_support_left_and_right_alignment() {
     assert!(t.contains(".TR\nCUT TO:"), "{t}");
     assert!(t.contains(".TR\nDISSOLVE TO:"), "{t}");
     assert!(t.contains(".TL\nSMASH CUT:"), "{t}");
+    assert!(t.contains(".TL\nFADE IN FROM BLACK:"), "{t}");
     assert!(t.contains("in 3.8467i"), "{t}");
 }
 
@@ -285,29 +290,67 @@ fn first_script_page_is_unnumbered_and_later_pages_start_at_two() {
 }
 
 #[test]
-fn fade_in_is_inserted_before_the_first_element() {
-    let s = Script {
-        elements: vec![Element {
+fn fade_in_is_never_inserted() {
+    fn script(elements: Vec<Element>) -> Script {
+        Script {
+            elements,
+            ..Default::default()
+        }
+    }
+
+    // A script that does not open with FADE IN:.
+    let t = render_troff(&script(vec![Element {
+        kind: ElementKind::SceneHeading,
+        text: "INT. ROOM - DAY".into(),
+    }]));
+    assert!(!t.contains("FADE IN"), "{t}");
+
+    // A new script: one blank scene heading, nothing written yet.
+    let t = render_troff(&script(vec![Element::new(ElementKind::SceneHeading)]));
+    assert!(!t.contains("FADE IN"), "{t}");
+
+    // A title-only script: no blocks at all.
+    let t = render_troff(&script(vec![]));
+    assert!(!t.contains("FADE IN"), "{t}");
+    assert!(!t.contains(".bp\n"), "{t}");
+}
+
+#[test]
+fn a_writers_fade_in_exports_once_where_written() {
+    fn script(elements: Vec<Element>) -> Script {
+        Script {
+            elements,
+            ..Default::default()
+        }
+    }
+    let transition = |text: &str| Element {
+        kind: ElementKind::TransitionLeft,
+        text: text.into(),
+    };
+
+    // First block, typed in lowercase without a colon.
+    let t = render_troff(&script(vec![
+        transition("fade in"),
+        Element {
             kind: ElementKind::SceneHeading,
             text: "INT. ROOM - DAY".into(),
-        }],
-        ..Default::default()
-    };
-    let t = render_troff(&s);
-    let fade = t.find(".FI\nFADE IN:").unwrap();
-    let first = t.find("INT. ROOM - DAY").unwrap();
-    assert!(fade < first, "{t}");
-
-    let mut s = s;
-    s.elements.insert(
-        0,
-        Element {
-            kind: ElementKind::TransitionLeft,
-            text: "FADE IN:".into(),
         },
-    );
-    let t = render_troff(&s);
-    assert_eq!(t.matches("FADE IN:").count(), 1, "{t}");
+    ]));
+    assert_eq!(t.matches("FADE IN").count(), 1, "{t}");
+    let fade = t.find(".FI\nFADE IN\n").unwrap();
+    assert!(fade < t.find("INT. ROOM - DAY").unwrap(), "{t}");
+
+    // Written later in the script.
+    let t = render_troff(&script(vec![
+        Element {
+            kind: ElementKind::SceneHeading,
+            text: "INT. ROOM - DAY".into(),
+        },
+        transition("FADE IN:"),
+    ]));
+    assert_eq!(t.matches("FADE IN").count(), 1, "{t}");
+    let heading = t.find("INT. ROOM - DAY").unwrap();
+    assert!(heading < t.find(".FI\nFADE IN:\n").unwrap(), "{t}");
 }
 
 #[test]

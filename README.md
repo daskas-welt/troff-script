@@ -47,7 +47,7 @@ troff-script path/to/file.script.json
 PDF export follows [Screenplay.com's Basic Screenplay Format](https://screenplay.com/pages/basic-screenplay-format) and its [example script page](https://cdn.shopify.com/s/files/1/0616/9765/4952/files/example-script-page.pdf?v=1666110128):
 - US Letter 8.5x11, Courier 12pt, 12pt leading (6 lines per inch, single-spaced).
 - 1.5" left margin; 1" top, bottom, and right margins.
-- The title page is unnumbered. The first screenplay page is unnumbered and begins with `FADE IN:` (inserted automatically if missing). Later pages are numbered `2.`, `3.`, ... in the header, flush right at the 7.5" text edge.
+- The title page is unnumbered. The first screenplay page is unnumbered. Later pages are numbered `2.`, `3.`, ... in the header, flush right at the 7.5" text edge. `FADE IN:` is not added for you: write it as your first block, with type Transition Left.
 - Indents: scene heading/subheader/action 0" (6" wide); shot 0" (6" wide); character 2.3"; dialogue 1" (3.5" wide); parenthetical 1.5" (2.5" wide); transition right flush right at the 6" text edge; transition left 4" (with `FADE IN:` at the left margin).
 - Character names are cues only, in capitals. Put a first-mention description in an Action line: `HELEN (30s) — Tired eyes, ink-stained fingers, holding a folded paper ticket like a lifeline.`
 - A4 uses the same proportions.
