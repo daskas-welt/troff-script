@@ -21,7 +21,8 @@ troff-script path/to/file.script.json
 
 ## Interaction model
 - **Write:** type in the centered screenplay canvas. `Enter` creates the next smart block. `Shift+Enter` inserts a line break.
-- **Type:** `Tab` / `Shift+Tab` cycles element type. `Alt+1..8` sets type directly.
+- **Empty blocks:** show a muted, realistic example of the selected type. The first typed character replaces it; the example is never saved or exported.
+- **Type:** `Tab` / `Shift+Tab` cycles element type. `Alt+1..9` sets type directly.
 - **Command palette:** `Ctrl+P` shows all actions with key hints (primary discovery).
 - **Navigate:** arrows, `PgUp/PgDn`, `Ctrl+J` jump, `Ctrl+B` outline.
 
@@ -29,9 +30,10 @@ troff-script path/to/file.script.json
 - `Ctrl+S` Save · `Ctrl+O` Open · `Ctrl+N` New · `Ctrl+E` Export PDF · `Ctrl+D` Script details
 - `Ctrl+P` Command palette · `Ctrl+J` Jump · `Ctrl+B` Outline · `?`/`F1` Help · `Ctrl+Q` Quit
 - `Ctrl+Z` Undo · `Ctrl+Y` Redo
-- `Alt+1..8` Scene Heading/Subheader/Action/Character/Parenthetical/Dialogue/Transition Left/Transition Right
+- `Alt+1..9` Scene Heading/Subheader/Action/Character/Parenthetical/Dialogue/Transition Left/Transition Right/Shot
 - `Alt+Left` / `Alt+Right` picks Transition Left/Right
 - Subheaders are left-aligned mini-sluglines and do not receive scene numbers.
+- Scene Heading, Subheader, Character, Transition, and Shot blocks are set in capitals as you type and when a file is opened.
 
 ## Design notes
 - Monochrome by default; respects `NO_COLOR` / `TERM=dumb`.
@@ -42,18 +44,19 @@ troff-script path/to/file.script.json
 - Unicode display-width cursor/wrapping; BiDi shaping depends on terminal emulator.
 
 ## Screenplay format
-PDF export follows the standard layout described in Natasha Likimani's "Basics on format and starting to write your screenplay":
-- US Letter 8.5x11, Courier 12pt, single-spaced.
+PDF export follows [Screenplay.com's Basic Screenplay Format](https://screenplay.com/pages/basic-screenplay-format) and its [example script page](https://cdn.shopify.com/s/files/1/0616/9765/4952/files/example-script-page.pdf?v=1666110128):
+- US Letter 8.5x11, Courier 12pt, 12pt leading (6 lines per inch, single-spaced).
 - 1.5" left margin; 1" top, bottom, and right margins.
-- The title page is unnumbered. The first screenplay page is unnumbered and begins with `FADE IN:` (inserted automatically if missing). Later pages are numbered in the top-right corner, 0.5" from the top.
-- Indents: scene heading/subheader/action 0" (6" wide); character 2" (4" wide); dialogue 1" (3.5" wide, 1.5" right margin); parenthetical 1.5" (2.5" wide, 2" right margin); transition 4" (2" wide, right-aligned). `FADE IN:` stays at the left margin.
+- The title page is unnumbered. The first screenplay page is unnumbered and begins with `FADE IN:` (inserted automatically if missing). Later pages are numbered `2.`, `3.`, ... in the header, flush right at the 7.5" text edge.
+- Indents: scene heading/subheader/action 0" (6" wide); shot 0" (6" wide); character 2.3"; dialogue 1" (3.5" wide); parenthetical 1.5" (2.5" wide); transition right flush right at the 6" text edge; transition left 4" (with `FADE IN:` at the left margin).
+- Character names are cues only, in capitals. Put a first-mention description in an Action line: `HELEN (30s) — Tired eyes, ink-stained fingers, holding a folded paper ticket like a lifeline.`
 - A4 uses the same proportions.
 - New scripts default to spec mode: scene numbers are off. Toggle them with `Ctrl+P` → **Toggle Scene Numbers** when preparing a shooting script. Existing scripts without the setting keep their scene numbers for backward compatibility.
-- Scene numbers, transitions, and shot-like camera directions are shooting-script features. The editor supports transitions, but a spec script should omit them.
+- Scene numbers, transitions, and shots are shooting-script features. The editor supports all three; a spec script should omit transitions and camera shots.
 
 ## Notes / limitations
 - Semantic editor (not WYSIWYG). PDF is the layout-accurate output.
 - Movie scripts only (v1). No Fountain, spellcheck, dual dialogue, revisions.
-- No dedicated Shot element; write shots as Action. The 90-120 page length guideline is not enforced.
+- The 90-120 page length guideline is not enforced.
 - Keyboard-first (no mouse in v1).
 - PDF export is built in and renders with the built-in Courier font; no groff or Ghostscript install. A `.troff` source file is saved alongside.

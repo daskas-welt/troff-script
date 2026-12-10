@@ -9,6 +9,7 @@ pub enum ElementMacro {
     Dialogue,
     TransitionLeft,
     TransitionRight,
+    Shot,
     FadeIn,
     TitleCenter,
     ContactLeft,
@@ -117,17 +118,31 @@ pub fn parse(troff: &str) -> Result<Vec<Item>, ParseError> {
                 "br" => items.push(Item::Break),
                 "bp" => items.push(Item::PageBreak),
                 "wh" => items.push(Item::HeaderTrap),
-                "sp" => items.push(Item::Space(parse_space(args).ok_or_else(|| ParseError {
-                    line: line_no,
-                    message: format!("bad .sp argument: {args}"),
+                "sp" => items.push(Item::Space(parse_space(args).ok_or_else(|| {
+                    ParseError {
+                        line: line_no,
+                        message: format!("bad .sp argument: {args}"),
+                    }
                 })?)),
                 "ne" => items.push(Item::Keep(parse_number(args).unwrap_or(0.0) as u32)),
-                "pl" => items.push(Item::Setting(Setting::PageLength(measure(args, line_no, name)?))),
-                "po" => items.push(Item::Setting(Setting::PageOffset(measure(args, line_no, name)?))),
-                "ll" => items.push(Item::Setting(Setting::LineLength(measure(args, line_no, name)?))),
-                "in" => items.push(Item::Setting(Setting::Indent(measure(args, line_no, name)?))),
-                "ps" => items.push(Item::Setting(Setting::TypeSize(measure(args, line_no, name)?))),
-                "vs" => items.push(Item::Setting(Setting::Leading(measure(args, line_no, name)?))),
+                "pl" => items.push(Item::Setting(Setting::PageLength(measure(
+                    args, line_no, name,
+                )?))),
+                "po" => items.push(Item::Setting(Setting::PageOffset(measure(
+                    args, line_no, name,
+                )?))),
+                "ll" => items.push(Item::Setting(Setting::LineLength(measure(
+                    args, line_no, name,
+                )?))),
+                "in" => items.push(Item::Setting(Setting::Indent(measure(
+                    args, line_no, name,
+                )?))),
+                "ps" => items.push(Item::Setting(Setting::TypeSize(measure(
+                    args, line_no, name,
+                )?))),
+                "vs" => items.push(Item::Setting(Setting::Leading(measure(
+                    args, line_no, name,
+                )?))),
                 "ta" => items.push(Item::Setting(Setting::RightTab(parse_tab(args)))),
                 "ad" => items.push(Item::Setting(Setting::Align(match args.trim() {
                     "r" => Align::Right,
@@ -143,6 +158,7 @@ pub fn parse(troff: &str) -> Result<Vec<Item>, ParseError> {
                 "DL" => items.push(Item::Element(ElementMacro::Dialogue)),
                 "TR" => items.push(Item::Element(ElementMacro::TransitionRight)),
                 "TL" => items.push(Item::Element(ElementMacro::TransitionLeft)),
+                "ST" => items.push(Item::Element(ElementMacro::Shot)),
                 "FI" => items.push(Item::Element(ElementMacro::FadeIn)),
                 "CT" => items.push(Item::Element(ElementMacro::TitleCenter)),
                 "CL" => items.push(Item::Element(ElementMacro::ContactLeft)),
@@ -255,8 +271,12 @@ mod tests {
                    .de CH\n.  in 2i\n.  ll \\n[LL]u\n..\n\
                    .SH\nINT. ROOM - DAY\t1\n.br\n.AC\nAction.\n.bp\n";
         let items = parse(src).unwrap();
-        assert!(matches!(items[0], Item::Setting(Setting::PageLength(v)) if (v - 705.6).abs() < 0.01));
-        assert!(matches!(items[5], Item::Setting(Setting::RightTab(Some(v))) if (v - 432.0).abs() < 0.01));
+        assert!(
+            matches!(items[0], Item::Setting(Setting::PageLength(v)) if (v - 705.6).abs() < 0.01)
+        );
+        assert!(
+            matches!(items[5], Item::Setting(Setting::RightTab(Some(v))) if (v - 432.0).abs() < 0.01)
+        );
         assert!(items.contains(&Item::Element(ElementMacro::SceneHeading)));
         assert!(items.contains(&Item::Text("INT. ROOM - DAY\t1".into())));
         assert!(items.contains(&Item::Break));
@@ -324,5 +344,11 @@ mod tests {
         assert!(items
             .iter()
             .any(|i| matches!(i, Item::Text(text) if text.contains("INT. ROOM - DAY"))));
+    }
+
+    #[test]
+    fn parses_the_shot_macro() {
+        let items = parse(".ST\nCLOSE ON THE TICKET\n").unwrap();
+        assert_eq!(items[0], Item::Element(ElementMacro::Shot));
     }
 }

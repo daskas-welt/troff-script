@@ -34,6 +34,7 @@ pub fn map(key: KeyEvent, text_mode: bool) -> Action {
             KeyCode::Char('6') => Action::SetKind(5),
             KeyCode::Char('7') => Action::SetKind(6),
             KeyCode::Char('8') => Action::SetKind(7),
+            KeyCode::Char('9') => Action::SetKind(8),
             KeyCode::Enter => Action::SoftEnter,
             KeyCode::Left => Action::SetKind(6),
             KeyCode::Right => Action::SetKind(7),
@@ -105,5 +106,14 @@ mod tests {
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
         );
         assert_eq!(map(key, false), Action::Redo);
+    }
+
+    #[test]
+    fn alt_nine_sets_shot() {
+        let key = KeyEvent::new(KeyCode::Char('9'), KeyModifiers::ALT);
+        assert_eq!(
+            map(key, false),
+            Action::SetKind(crate::domain::model::ElementKind::Shot.index())
+        );
     }
 }

@@ -6,9 +6,7 @@ use crate::domain::layout::PageMetrics;
 use crate::domain::model::Paper;
 
 pub use paginate::{paginate, Page, PlacedLine, Segment};
-pub use parse::{
-    parse, Align, ElementMacro, Item, ParseError, Setting, SpaceAmount, Unit,
-};
+pub use parse::{parse, Align, ElementMacro, Item, ParseError, Setting, SpaceAmount, Unit};
 pub use write::write_pdf;
 
 /// Render a troff stream produced by `render_troff` to PDF bytes.

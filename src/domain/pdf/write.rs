@@ -56,10 +56,7 @@ fn text_ops(text: &str, x_pt: f32, y_from_top_pt: f32, page_height_pt: f32) -> V
     vec![
         Op::StartTextSection,
         Op::SetTextCursor {
-            pos: Point::new(
-                Pt(x_pt).into(),
-                Pt(page_height_pt - y_from_top_pt).into(),
-            ),
+            pos: Point::new(Pt(x_pt).into(), Pt(page_height_pt - y_from_top_pt).into()),
         },
         Op::SetFont {
             font: PdfFontHandle::Builtin(BuiltinFont::Courier),

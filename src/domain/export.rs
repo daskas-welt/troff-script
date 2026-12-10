@@ -11,8 +11,7 @@ pub struct ExportResult {
 pub fn export_pdf(script: &Script, out_pdf: &Path) -> Result<ExportResult> {
     let troff = render_troff(script);
     let troff_path = out_pdf.with_extension("troff");
-    fs::write(&troff_path, &troff)
-        .with_context(|| format!("write {}", troff_path.display()))?;
+    fs::write(&troff_path, &troff).with_context(|| format!("write {}", troff_path.display()))?;
 
     let pdf = crate::domain::pdf::render(&troff, script.paper)?;
     fs::write(out_pdf, pdf).with_context(|| format!("write {}", out_pdf.display()))?;
@@ -50,10 +49,10 @@ fn starts_with_fade_in(script: &Script) -> bool {
 fn push_preamble(out: &mut String, paper: Paper) {
     let (w, h, pl, ll, ch, pa_in, pa_ll, dl_in, dl_ll, tr_in) = match paper {
         Paper::Letter => (
-            "8.5i", "11i", "9.8i", "6i", "2i", "1.5i", "4i", "1i", "4.5i", "4i",
+            "8.5i", "11i", "10i", "6i", "2.3i", "1.5i", "4i", "1i", "4.5i", "4i",
         ),
         Paper::A4 => (
-            "210m", "297m", "10.49i", "5.77i", "1.9233i", "1.4425i", "3.8467i", "0.9617i",
+            "210m", "297m", "10.6929i", "5.77i", "2.2118i", "1.4425i", "3.8467i", "0.9617i",
             "4.3275i", "3.8467i",
         ),
     };
@@ -66,7 +65,7 @@ fn push_preamble(out: &mut String, paper: Paper) {
 .nr LL {ll}
 .ta {ll}R
 .ps 12
-.vs 14
+.vs 12
 .fam C
 .ft CR
 .hy 0
@@ -76,8 +75,7 @@ fn push_preamble(out: &mut String, paper: Paper) {
 '  sp 30p
 .  nr PAGENO \\n%-1
 .  if \\n%>2 .tl '''\\n[PAGENO].'
-.  if \\n%<3 'sp 14p
-'  sp 22p
+'  sp |1i
 .  nr ATTOP 1
 ..
 .de SH
@@ -107,6 +105,17 @@ fn push_preamble(out: &mut String, paper: Paper) {
 .  if \\n[ATTOP]=0 .sp 1
 .  nr ATTOP 0
 .  in {ch}
+.  ll \\n[LL]u
+.  ad l
+.  ft CR
+..
+.de ST
+.  br
+.  ne 2
+.  if \\n[ATTOP]=0 .sp 1
+.  nr ATTOP 0
+.  in 0
+.  ti 0
 .  ll \\n[LL]u
 .  ad l
 .  ft CR
@@ -297,6 +306,17 @@ fn push_element(out: &mut String, el: &Element, scene_no: &mut usize, scene_numb
                 out.push('\n');
             }
         }
+        ElementKind::Shot => {
+            out.push_str(".ST\n");
+            for (i, line) in lines.iter().enumerate() {
+                let t = line.trim().to_uppercase();
+                if i > 0 {
+                    out.push_str(".br\n");
+                }
+                out.push_str(&esc(&t));
+                out.push('\n');
+            }
+        }
         ElementKind::Character => {
             out.push_str(".CH\n");
             for (i, line) in lines.iter().enumerate() {
@@ -357,5 +377,71 @@ fn push_element(out: &mut String, el: &Element, scene_no: &mut usize, scene_numb
                 out.push('\n');
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preamble_uses_the_source_metrics() {
+        let troff = render_troff(&Script::default());
+
+        assert!(troff.contains(".pl 10i"), "{troff}");
+        assert!(troff.contains(".vs 12"), "{troff}");
+        assert!(troff.contains(".  in 2.3i"), "{troff}");
+        assert!(troff.contains(".  ll 4i"), "{troff}");
+        assert!(troff.contains(".  ll 4.5i"), "{troff}");
+        assert!(troff.contains("'  sp |1i"), "{troff}");
+        assert!(
+            troff.contains(r".  if \\n%>2 .tl '''\\n[PAGENO].'"),
+            "{troff}"
+        );
+    }
+
+    #[test]
+    fn macro_bodies_carry_the_right_metrics() {
+        fn macro_body<'a>(troff: &'a str, name: &str) -> &'a str {
+            let start = troff.find(&format!(".de {name}\n")).expect("macro");
+            let rest = &troff[start..];
+            let end = rest.find("..\n").expect("macro end");
+            &rest[..end]
+        }
+
+        let troff = render_troff(&Script::default());
+        assert!(macro_body(&troff, "CH").contains(".  in 2.3i"), "{troff}");
+        assert!(macro_body(&troff, "PA").contains(".  ll 4i"), "{troff}");
+        assert!(macro_body(&troff, "DL").contains(".  ll 4.5i"), "{troff}");
+        assert!(macro_body(&troff, "ST").contains(".  in 0"), "{troff}");
+    }
+
+    #[test]
+    fn a4_preamble_scales_the_source_metrics() {
+        let script = Script {
+            paper: Paper::A4,
+            ..Default::default()
+        };
+        let troff = render_troff(&script);
+
+        assert!(troff.contains(".pl 10.6929i"), "{troff}");
+        assert!(troff.contains(".  in 2.2118i"), "{troff}");
+        assert!(troff.contains(".  ll 3.8467i"), "{troff}");
+        assert!(troff.contains(".  ll 4.3275i"), "{troff}");
+    }
+
+    #[test]
+    fn shot_uses_the_st_macro_and_uppercases_its_text() {
+        let script = Script {
+            elements: vec![Element {
+                kind: ElementKind::Shot,
+                text: "close on the ticket".into(),
+            }],
+            ..Default::default()
+        };
+        let troff = render_troff(&script);
+
+        assert!(troff.contains(".de ST"), "{troff}");
+        assert!(troff.contains(".ST\nCLOSE ON THE TICKET"), "{troff}");
     }
 }

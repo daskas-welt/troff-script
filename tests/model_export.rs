@@ -99,9 +99,9 @@ fn troff_contains_macros_and_elements() {
     assert!(t.contains(".de HD"));
     assert!(t.contains("ATTOP 1"));
     assert!(t.contains("ATTOP 0"));
-    assert!(t.contains(".vs 14"));
-    assert!(t.contains(".pl 10.49i"));
-    assert!(t.contains("1.9233i"));
+    assert!(t.contains(".vs 12"));
+    assert!(t.contains(".pl 10.6929i"));
+    assert!(t.contains("2.2118i"));
     assert!(t.contains("4.3275i"));
     assert!(t.contains("PAGENO"));
     assert!(t.contains("INT. ROOM - DAY\t1"));
@@ -201,15 +201,15 @@ fn letter_layout_uses_letter_indents_and_page_length() {
         ..Default::default()
     };
     let t = render_troff(&s);
-    assert!(t.contains(".pl 9.8i"));
+    assert!(t.contains(".pl 10i"));
     assert!(t.contains("'  sp 30p"));
-    assert!(t.contains("'  sp 22p"));
+    assert!(t.contains("'  sp |1i"));
     assert!(t.contains(".sp |8.5i"));
-    assert!(t.contains(".  in 2i"));
-    assert!(t.contains(".  ll 4.5i"));
+    assert!(t.contains(".  in 2.3i"));
+    assert!(t.contains(".  ll 4i"));
     assert!(t.contains(".  in 1i"));
     assert!(t.contains(".  in 1.5i"));
-    assert!(t.contains(".  ll 4i"));
+    assert!(t.contains(".  ll 4.5i"));
     assert!(t.contains(".  in 4i"));
     assert!(t.contains(".ta 6iR"));
 }
@@ -280,7 +280,7 @@ fn first_script_page_is_unnumbered_and_later_pages_start_at_two() {
     let t = render_troff(&s);
     assert!(t.contains("nr PAGENO"));
     assert!(t.contains("%>2"));
-    assert!(t.contains("%<3 'sp 14p"));
+    assert!(t.contains("'  sp |1i"));
     assert!(!t.contains("tl '''\\n%.'"));
 }
 
@@ -333,12 +333,18 @@ fn preamble_macro_values_match_renderer_metrics() {
         ..Default::default()
     };
     let t = render_troff(&s);
-    for expected in [".  in 2i", ".  ll 4.5i", ".  in 1.5i", ".  ll 4i", ".  in 4i"] {
+    for expected in [
+        ".  in 2.3i",
+        ".  ll 4.5i",
+        ".  in 1.5i",
+        ".  ll 4i",
+        ".  in 4i",
+    ] {
         assert!(t.contains(expected), "missing {expected}");
     }
     assert!(t.contains(".ta 6iR"));
     let m = PageMetrics::for_paper(Paper::Letter);
-    assert!((m.character_indent_pt - 2.0 * 72.0).abs() < 0.01);
+    assert!((m.character_indent_pt - 2.3 * 72.0).abs() < 0.01);
     assert!((m.dialogue_line_length_pt - 4.5 * 72.0).abs() < 0.01);
 }
 

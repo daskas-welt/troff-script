@@ -256,25 +256,16 @@ fn handle_editor(app: &mut AppState, action: Action, key: KeyEvent) {
             insert_char(app, '\n');
         }
         Action::Tab => {
-            push_undo(app);
             let k = current_kind(app).next();
-            app.script.elements[app.selected].kind = k;
-            app.dirty = true;
-            app.status = format!("Type: {}", k.label());
+            set_kind(app, k);
         }
         Action::BackTab => {
-            push_undo(app);
             let k = current_kind(app).prev();
-            app.script.elements[app.selected].kind = k;
-            app.dirty = true;
-            app.status = format!("Type: {}", k.label());
+            set_kind(app, k);
         }
         Action::SetKind(i) => {
-            push_undo(app);
             let k = ElementKind::from_index(i);
-            app.script.elements[app.selected].kind = k;
-            app.dirty = true;
-            app.status = format!("Type: {}", k.label());
+            set_kind(app, k);
         }
         Action::Insert(c) => {
             push_undo(app);
@@ -331,12 +322,41 @@ fn handle_outline_key(app: &mut AppState, key: KeyEvent) {
 }
 
 fn insert_char(app: &mut AppState, c: char) {
+    let insertion = if current_kind(app).uses_uppercase() {
+        c.to_uppercase().collect::<String>()
+    } else {
+        c.to_string()
+    };
     let cursor = app.cursor;
     let s = current_text_mut(app);
     let byte = crate::support::width::byte_index_at_char(s, cursor);
-    s.insert(byte, c);
-    app.cursor += 1;
+    s.insert_str(byte, &insertion);
+    app.cursor += insertion.chars().count();
     app.dirty = true;
+}
+
+fn set_kind(app: &mut AppState, kind: ElementKind) {
+    push_undo(app);
+    let cursor = app.cursor;
+    let remapped_cursor = if kind.uses_uppercase() {
+        current_text(app)
+            .chars()
+            .take(cursor)
+            .collect::<String>()
+            .to_uppercase()
+            .chars()
+            .count()
+    } else {
+        cursor
+    };
+    let element = &mut app.script.elements[app.selected];
+    element.kind = kind;
+    if kind.uses_uppercase() {
+        element.text = element.text.to_uppercase();
+    }
+    app.cursor = remapped_cursor;
+    app.dirty = true;
+    app.status = format!("Type: {}", kind.label());
 }
 
 fn backspace(app: &mut AppState) {
@@ -356,7 +376,12 @@ fn backspace(app: &mut AppState) {
         let cur = app.script.elements.remove(app.selected);
         app.selected -= 1;
         let prev_len = current_text(app).chars().count();
-        current_text_mut(app).push_str(&cur.text);
+        let appended = if current_kind(app).uses_uppercase() {
+            cur.text.to_uppercase()
+        } else {
+            cur.text
+        };
+        current_text_mut(app).push_str(&appended);
         app.cursor = prev_len;
         app.dirty = true;
     }
@@ -377,7 +402,12 @@ fn delete(app: &mut AppState) {
     } else if app.selected + 1 < app.script.elements.len() {
         push_undo(app);
         let next = app.script.elements.remove(app.selected + 1);
-        current_text_mut(app).push_str(&next.text);
+        let appended = if current_kind(app).uses_uppercase() {
+            next.text.to_uppercase()
+        } else {
+            next.text
+        };
+        current_text_mut(app).push_str(&appended);
         app.dirty = true;
     }
 }
@@ -1455,11 +1485,8 @@ fn dispatch_command(app: &mut AppState, id: CommandId) {
         }
         Action::Quit => request_quit(app),
         Action::SetKind(i) => {
-            push_undo(app);
             let k = ElementKind::from_index(i);
-            app.script.elements[app.selected].kind = k;
-            app.dirty = true;
-            app.status = format!("Type: {}", k.label());
+            set_kind(app, k);
         }
         _ => {}
     }
@@ -1538,5 +1565,132 @@ mod tests {
             kind: ConfirmKind::SaveBefore(PendingActionKind::Quit),
         });
         assert!(text_mode(&app));
+    }
+
+    fn key(code: crossterm::event::KeyCode) -> KeyEvent {
+        KeyEvent::new(code, crossterm::event::KeyModifiers::NONE)
+    }
+
+    fn single(kind: ElementKind, text: &str) -> AppState {
+        let mut app = AppState::new();
+        app.script.elements = vec![Element {
+            kind,
+            text: text.into(),
+        }];
+        app.selected = 0;
+        app
+    }
+
+    #[test]
+    fn typing_into_character_block_uppercases_letters() {
+        let mut app = single(ElementKind::Character, "");
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Char('h')));
+        handle_key(&mut app, key(crossterm::event::KeyCode::Char('i')));
+        handle_key(&mut app, key(crossterm::event::KeyCode::Char('.')));
+
+        assert_eq!(app.script.elements[0].text, "HI.");
+        assert_eq!(app.cursor, 3);
+    }
+
+    #[test]
+    fn typing_into_action_block_keeps_case() {
+        let mut app = single(ElementKind::Action, "");
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Char('h')));
+        handle_key(&mut app, key(crossterm::event::KeyCode::Char('i')));
+
+        assert_eq!(app.script.elements[0].text, "hi");
+    }
+
+    #[test]
+    fn switching_a_block_to_character_uppercases_its_text() {
+        let mut app = single(ElementKind::Action, "helen");
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Tab));
+
+        assert_eq!(app.script.elements[0].kind, ElementKind::Character);
+        assert_eq!(app.script.elements[0].text, "HELEN");
+    }
+
+    #[test]
+    fn switching_a_block_to_action_does_not_change_case() {
+        let mut app = single(ElementKind::Character, "HELEN");
+
+        handle_key(
+            &mut app,
+            KeyEvent::new(
+                crossterm::event::KeyCode::Char('3'),
+                crossterm::event::KeyModifiers::ALT,
+            ),
+        );
+
+        assert_eq!(app.script.elements[0].kind, ElementKind::Action);
+        assert_eq!(app.script.elements[0].text, "HELEN");
+    }
+
+    #[test]
+    fn palette_type_change_uppercases_uppercase_kinds() {
+        let mut app = single(ElementKind::Action, "helen");
+
+        dispatch_command(&mut app, CommandId::SetCharacter);
+
+        assert_eq!(app.script.elements[0].kind, ElementKind::Character);
+        assert_eq!(app.script.elements[0].text, "HELEN");
+    }
+
+    #[test]
+    fn switching_to_character_remaps_cursor_when_uppercase_expands() {
+        let mut app = single(ElementKind::Action, "aßb");
+        app.cursor = 2;
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Tab));
+
+        assert_eq!(app.script.elements[0].text, "ASSB");
+        assert_eq!(app.cursor, 3);
+    }
+
+    #[test]
+    fn backspace_merge_into_character_uppercases_neighbor_text() {
+        let mut app = AppState::new();
+        app.script.elements = vec![
+            Element {
+                kind: ElementKind::Character,
+                text: "HELEN".into(),
+            },
+            Element {
+                kind: ElementKind::Dialogue,
+                text: "hello".into(),
+            },
+        ];
+        app.selected = 1;
+        app.cursor = 0;
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Backspace));
+
+        assert_eq!(app.script.elements.len(), 1);
+        assert_eq!(app.script.elements[0].text, "HELENHELLO");
+    }
+
+    #[test]
+    fn delete_merge_into_character_uppercases_neighbor_text() {
+        let mut app = AppState::new();
+        app.script.elements = vec![
+            Element {
+                kind: ElementKind::Character,
+                text: "HELEN".into(),
+            },
+            Element {
+                kind: ElementKind::Dialogue,
+                text: "hello".into(),
+            },
+        ];
+        app.selected = 0;
+        app.cursor = 5;
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Delete));
+
+        assert_eq!(app.script.elements.len(), 1);
+        assert_eq!(app.script.elements[0].text, "HELENHELLO");
     }
 }

@@ -239,9 +239,9 @@ fn draw_outline(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
 fn layout_for(kind: ElementKind, content_w: usize) -> (usize, usize, bool) {
     let w = content_w.saturating_sub(10);
     match kind {
-        ElementKind::SceneHeading | ElementKind::Subheader => (0, w, true),
+        ElementKind::SceneHeading | ElementKind::Subheader | ElementKind::Shot => (0, w, true),
         ElementKind::Action => (0, w, false),
-        ElementKind::Character => ((w * 33 / 100).max(6), (w * 67 / 100).max(10), true),
+        ElementKind::Character => ((w * 38 / 100).max(6), (w * 62 / 100).max(10), true),
         ElementKind::Parenthetical => ((w * 25 / 100).max(6), (w * 42 / 100).max(10), false),
         ElementKind::Dialogue => ((w * 17 / 100).max(4), (w * 58 / 100).max(10), false),
         ElementKind::TransitionLeft | ElementKind::TransitionRight => {
@@ -302,9 +302,13 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
         if is_scene_heading {
             scene_no += 1;
         }
-        let transition_right = el.kind == ElementKind::TransitionRight;
+        let transition_right = el.kind == ElementKind::TransitionRight
+            || (el.kind == ElementKind::TransitionLeft && el.text.is_empty());
         let (mut indent, mut max_w, caps) = layout_for(el.kind, content.width as usize);
-        if el.kind == ElementKind::TransitionLeft && !is_fade_in_text(&el.text) {
+        if el.kind == ElementKind::TransitionLeft
+            && !el.text.is_empty()
+            && !is_fade_in_text(&el.text)
+        {
             let w = (content.width as usize).saturating_sub(10);
             indent = (w * 67 / 100).max(6);
             max_w = (w * 33 / 100).max(10);
@@ -365,7 +369,7 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
                     number,
                     if is_sel { t.strong() } else { t.fg() },
                 ));
-            } else if is_sel && wi == 0 && !transition_right {
+            } else if is_sel && wi == 0 && !transition_right && el.kind != ElementKind::Character {
                 let chip = format!("  {}", el.kind.label().to_lowercase());
                 spans.push(Span::styled(chip, t.muted()));
             }
@@ -944,7 +948,7 @@ fn draw_help(f: &mut Frame, app: &mut AppState, t: &Theme) {
         Line::from(Span::styled("  Write", t.strong())),
         Line::from("  Type to write. Enter makes the next block (smart type)."),
         Line::from(
-            "  Tab/Shift+Tab cycles type. Alt+1..8 sets type. Alt+Left/Right picks transition side.",
+            "  Tab/Shift+Tab cycles type. Alt+1..9 sets type. Alt+Left/Right picks transition side.",
         ),
         Line::from("  Shift+Enter inserts a line break inside a block."),
         Line::from(""),
@@ -960,6 +964,7 @@ fn draw_help(f: &mut Frame, app: &mut AppState, t: &Theme) {
         Line::from(Span::styled("  Element types", t.strong())),
         Line::from("  1 Scene Heading   2 Subheader   3 Action   4 Character"),
         Line::from("  5 Parenthetical   6 Dialogue    7 Transition Left   8 Transition Right"),
+        Line::from("  9 Shot"),
         Line::from(""),
         Line::from(Span::styled("  Notes", t.muted())),
         Line::from(Span::styled(
@@ -1082,6 +1087,81 @@ mod tests {
     }
 
     #[test]
+    fn empty_transition_renders_comma_separated_examples() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        app.script.elements = vec![Element {
+            kind: ElementKind::TransitionRight,
+            text: String::new(),
+        }];
+        app.selected = 0;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(
+            screen.contains("FADE IN:, CUT TO:, DISSOLVE TO:, FADE OUT."),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn empty_transition_left_keeps_examples_on_one_line_at_minimum_width() {
+        let mut app = AppState::new();
+        app.term_w = 60;
+        app.term_h = 16;
+        app.script.elements = vec![Element {
+            kind: ElementKind::TransitionLeft,
+            text: String::new(),
+        }];
+        app.selected = 0;
+
+        let backend = TestBackend::new(60, 16);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(
+            screen.contains("FADE IN:, CUT TO:, DISSOLVE TO:, FADE OUT."),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn typing_replaces_the_empty_block_example() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        app.script.elements = vec![Element {
+            kind: ElementKind::Action,
+            text: String::new(),
+        }];
+        app.selected = 0;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        assert!(
+            screen_text(&mut terminal).contains("HELEN (30s) — Tired eyes"),
+            "empty action example not rendered"
+        );
+
+        app.script.elements[0].text = "The rain hasn't stopped.".into();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains("The rain hasn't stopped."), "{screen}");
+        assert!(!screen.contains("HELEN (30s)"), "{screen}");
+    }
+
+    #[test]
+    fn character_column_is_thirty_eight_percent() {
+        assert_eq!(layout_for(ElementKind::Character, 80).0, 26);
+    }
+
+    #[test]
     fn transition_right_label_visible_at_minimum_width() {
         let mut app = AppState::new();
         app.term_w = 60;
@@ -1130,6 +1210,76 @@ mod tests {
         let screen = screen_text(&mut terminal);
         assert!(screen.contains("Transition Left"), "{screen}");
         assert!(screen.contains("Transition Right"), "{screen}");
+    }
+
+    #[test]
+    fn empty_shot_block_renders_its_example_and_type() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        app.script.elements = vec![Element {
+            kind: ElementKind::Shot,
+            text: String::new(),
+        }];
+        app.selected = 0;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        let row = screen
+            .lines()
+            .find(|line| line.contains("CLOSE ON THE TICKET"))
+            .expect("shot row");
+        assert!(row.contains("shot"), "{row:?}");
+    }
+
+    #[test]
+    fn help_lists_shot_as_type_nine() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Help;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains("9 Shot"), "{screen}");
+    }
+
+    #[test]
+    fn character_block_has_no_type_chip_but_action_does() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        app.script.elements = vec![Element {
+            kind: ElementKind::Character,
+            text: "HELEN".into(),
+        }];
+        app.selected = 0;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        let screen = screen_text(&mut terminal);
+        let row = screen
+            .lines()
+            .find(|line| line.contains("HELEN"))
+            .expect("character row");
+        assert!(!row.contains("character"), "{row:?}");
+
+        app.script.elements[0] = Element {
+            kind: ElementKind::Action,
+            text: "The rain.".into(),
+        };
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        let screen = screen_text(&mut terminal);
+        let row = screen
+            .lines()
+            .find(|line| line.contains("The rain."))
+            .expect("action row");
+        assert!(row.contains("action"), "{row:?}");
     }
 
     fn screen_text(terminal: &mut Terminal<TestBackend>) -> String {

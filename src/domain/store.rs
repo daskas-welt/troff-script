@@ -11,8 +11,9 @@ pub fn default_script_path() -> PathBuf {
 
 pub fn load_script(path: &Path) -> Result<Script> {
     let data = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-    let script: Script =
+    let mut script: Script =
         serde_json::from_str(&data).with_context(|| format!("parse {}", path.display()))?;
+    script.normalize_case();
     Ok(script)
 }
 
@@ -87,5 +88,30 @@ pub fn push_recent(path: &Path) {
     let data: Vec<String> = items.iter().map(|p| p.display().to_string()).collect();
     if let Ok(json) = serde_json::to_string_pretty(&data) {
         let _ = fs::write(rec_path, json);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::model::{Element, ElementKind};
+
+    #[test]
+    fn load_script_uppercases_uppercase_kinds() {
+        let dir = std::env::temp_dir().join("groffscript-store-tests");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lowercase.script.json");
+        let script = Script {
+            elements: vec![Element {
+                kind: ElementKind::Character,
+                text: "helen (v.o.)".into(),
+            }],
+            ..Default::default()
+        };
+        fs::write(&path, serde_json::to_string(&script).unwrap()).unwrap();
+
+        let loaded = load_script(&path).unwrap();
+
+        assert_eq!(loaded.elements[0].text, "HELEN (V.O.)");
     }
 }

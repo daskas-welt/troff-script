@@ -124,7 +124,7 @@ impl<'a> Paginator<'a> {
         let metrics = self.metrics;
         let base_ll = self.base_ll;
         let (indent, line_length, align, space_before) = match kind {
-            ElementMacro::SceneHeading | ElementMacro::Action => {
+            ElementMacro::SceneHeading | ElementMacro::Action | ElementMacro::Shot => {
                 (0.0, base_ll, Align::Left, true)
             }
             ElementMacro::Character => (metrics.character_indent_pt, base_ll, Align::Left, true),
@@ -153,7 +153,10 @@ impl<'a> Paginator<'a> {
 
         // `.SH` and `.CH` carry `.ne 2` in the preamble: keep the heading with
         // the following line *and* the blank line that line's macro adds.
-        let keep_with_next = matches!(kind, ElementMacro::SceneHeading | ElementMacro::Character);
+        let keep_with_next = matches!(
+            kind,
+            ElementMacro::SceneHeading | ElementMacro::Character | ElementMacro::Shot
+        );
         if keep_with_next && !self.pages.last().unwrap().lines.is_empty() {
             let lines = 2.0 + if space_before { 1.0 } else { 0.0 };
             if self.y + lines * self.leading > self.page_length {
@@ -236,11 +239,10 @@ impl<'a> Paginator<'a> {
         let number = self.pages.len() + 1;
         let top = match number {
             1 => 0.0,
-            2 => 44.0,
-            _ => 52.0,
+            _ => 72.0,
         };
         let header = if number > 2 {
-            let label = (number - 1).to_string();
+            let label = format!("{}.", number - 1);
             Some(Segment {
                 x_pt: self.page_offset + self.base_ll - text_width_pt(&label),
                 text: label,
@@ -330,7 +332,40 @@ mod tests {
         let pages = paginate(&items, &metrics());
         let first = &pages[0].lines[0].segments[0];
         assert!((first.x_pt - 180.0).abs() < 0.01, "{first:?}");
-        assert!(first.text.chars().count() <= 45);
+        assert!(first.text.chars().count() <= 35);
+    }
+
+    #[test]
+    fn character_cue_starts_at_two_point_three_inches() {
+        let items = vec![
+            Item::Element(ElementMacro::Character),
+            Item::Text("BOB".into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        let first = &pages[0].lines[0].segments[0];
+        assert!((first.x_pt - (108.0 + 165.6)).abs() < 0.01, "{first:?}");
+    }
+
+    #[test]
+    fn dialogue_wraps_at_three_point_five_inches() {
+        let items = vec![
+            Item::Element(ElementMacro::Dialogue),
+            Item::Text("12345 ".repeat(8).trim().into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        let first = &pages[0].lines[0].segments[0];
+        assert_eq!(first.text.chars().count(), 35, "{first:?}");
+    }
+
+    #[test]
+    fn parenthetical_wraps_at_two_point_five_inches() {
+        let items = vec![
+            Item::Element(ElementMacro::Parenthetical),
+            Item::Text("12345 ".repeat(6).trim().into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        let first = &pages[0].lines[0].segments[0];
+        assert_eq!(first.text.chars().count(), 23, "{first:?}");
     }
 
     #[test]
@@ -355,7 +390,7 @@ mod tests {
         ];
         let pages = paginate(&items, &metrics());
         assert!(
-            (pages[0].lines[1].y_pt - pages[0].lines[0].y_pt - 28.0).abs() < 0.01,
+            (pages[0].lines[1].y_pt - pages[0].lines[0].y_pt - 24.0).abs() < 0.01,
             "{:?}",
             pages[0].lines
         );
@@ -372,7 +407,7 @@ mod tests {
         assert!(pages.len() > 1);
         assert!(pages
             .iter()
-            .all(|p| p.lines.iter().all(|l| l.y_pt <= 705.6)));
+            .all(|p| p.lines.iter().all(|l| l.y_pt <= 720.0)));
     }
 
     #[test]
@@ -460,10 +495,16 @@ mod tests {
         assert!(pages.len() >= 4);
         assert!(pages[0].header.is_none());
         assert!(pages[1].header.is_none());
-        assert_eq!(pages[2].header.as_ref().map(|s| s.text.as_str()), Some("2"));
-        assert_eq!(pages[3].header.as_ref().map(|s| s.text.as_str()), Some("3"));
-        assert!((pages[1].lines[0].y_pt - 44.0).abs() < 0.01);
-        assert!((pages[2].lines[0].y_pt - 52.0).abs() < 0.01);
+        assert_eq!(
+            pages[2].header.as_ref().map(|s| s.text.as_str()),
+            Some("2.")
+        );
+        assert_eq!(
+            pages[3].header.as_ref().map(|s| s.text.as_str()),
+            Some("3.")
+        );
+        assert!((pages[1].lines[0].y_pt - 72.0).abs() < 0.01);
+        assert!((pages[2].lines[0].y_pt - 72.0).abs() < 0.01);
     }
 
     #[test]
@@ -481,8 +522,64 @@ mod tests {
         let pages = paginate(&items, &metrics());
         let lines = &pages[0].lines;
         assert_eq!(lines.len(), 3, "{lines:?}");
-        assert!((lines[1].y_pt - lines[0].y_pt - 28.0).abs() < 0.01, "{lines:?}");
-        assert!((lines[2].y_pt - lines[1].y_pt - 14.0).abs() < 0.01, "{lines:?}");
+        assert!(
+            (lines[1].y_pt - lines[0].y_pt - 24.0).abs() < 0.01,
+            "{lines:?}"
+        );
+        assert!(
+            (lines[2].y_pt - lines[1].y_pt - 12.0).abs() < 0.01,
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn shot_starts_at_the_left_edge_with_a_blank_line_before() {
+        let items = vec![
+            Item::Element(ElementMacro::Action),
+            Item::Text("Action.".into()),
+            Item::Break,
+            Item::Element(ElementMacro::Shot),
+            Item::Text("CLOSE ON THE TICKET".into()),
+        ];
+        let pages = paginate(&items, &metrics());
+        let lines = &pages[0].lines;
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            (lines[1].segments[0].x_pt - 108.0).abs() < 0.01,
+            "{lines:?}"
+        );
+        assert!(
+            (lines[1].y_pt - lines[0].y_pt - 24.0).abs() < 0.01,
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn shot_moves_with_its_action_at_page_bottom() {
+        let mut items = vec![Item::Element(ElementMacro::Action)];
+        for i in 0..58 {
+            items.push(Item::Text(format!("line {i}")));
+            items.push(Item::Break);
+        }
+        items.push(Item::Element(ElementMacro::Shot));
+        items.push(Item::Text("CLOSE ON THE TICKET".into()));
+        items.push(Item::Break);
+        items.push(Item::Element(ElementMacro::Action));
+        items.push(Item::Text("The ticket.".into()));
+
+        let pages = paginate(&items, &metrics());
+        let last = pages.last().unwrap();
+        let has_shot = last.lines.iter().any(|line| {
+            line.segments
+                .iter()
+                .any(|s| s.text.contains("CLOSE ON THE TICKET"))
+        });
+        let has_action = last
+            .lines
+            .iter()
+            .any(|line| line.segments.iter().any(|s| s.text == "The ticket."));
+        assert!(has_shot, "shot not on the last page: {last:?}");
+        assert!(has_action, "shot stranded without its action: {last:?}");
     }
 
     #[test]

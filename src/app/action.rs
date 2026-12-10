@@ -60,6 +60,7 @@ pub enum CommandId {
     SetDialogue,
     SetTransitionLeft,
     SetTransitionRight,
+    SetShot,
 }
 
 #[derive(Debug, Clone)]
@@ -186,6 +187,12 @@ pub fn command_items() -> Vec<CommandItem> {
             hint: "Alt+8",
             keywords: "type transition right cut to",
         },
+        CommandItem {
+            id: CommandId::SetShot,
+            label: "Set Type: Shot",
+            hint: "Alt+9",
+            keywords: "type shot close up angle insert",
+        },
     ]
 }
 
@@ -210,5 +217,24 @@ pub fn command_to_action(id: CommandId) -> Action {
         CommandId::SetDialogue => Action::SetKind(ElementKind::Dialogue.index()),
         CommandId::SetTransitionLeft => Action::SetKind(ElementKind::TransitionLeft.index()),
         CommandId::SetTransitionRight => Action::SetKind(ElementKind::TransitionRight.index()),
+        CommandId::SetShot => Action::SetKind(ElementKind::Shot.index()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_offers_shot_as_type_nine() {
+        let item = command_items()
+            .into_iter()
+            .find(|item| item.id == CommandId::SetShot)
+            .expect("SetShot command");
+        assert_eq!(item.hint, "Alt+9");
+        assert_eq!(
+            command_to_action(item.id),
+            Action::SetKind(ElementKind::Shot.index())
+        );
     }
 }
