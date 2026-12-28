@@ -5,21 +5,40 @@ Releases are built and published by the `Release` GitHub Actions workflow
 [cargo-dist](https://axodotdev.github.io/cargo-dist/). Configuration lives
 in `dist-workspace.toml`.
 
+The GitHub Releases page is the user-facing release notes page.
+
 ## Steps
 
-1. Bump `version` in `Cargo.toml` and commit the change.
-2. Tag the commit and push the tag:
+1. Bump `version` in `Cargo.toml` and commit the change (and `Cargo.lock` if it changed).
+2. Add a section for the new version at the top of `CHANGELOG.md`:
 
-   ```sh
-   git tag v0.1.0
-   git push origin v0.1.0
+   ```md
+   ## X.Y.Z - <short tagline>
+
+   <summary paragraph>
+
+   - <change>
+   - <change>
    ```
 
-3. The workflow runs on the `v*` tag, builds the binaries for Windows x64,
+   cargo-dist reads the section matching the release version and puts it at the
+   top of the GitHub Release body (followed by its generated Install and
+   Download sections).
+3. Commit, tag, and push the tag (replace `X.Y.Z` with the version):
+
+   ```sh
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+4. The workflow runs on the `v*` tag, builds the binaries for Windows x64,
    macOS Intel/Apple Silicon, and Linux x64, and publishes a GitHub Release
    with archives, checksums, and the shell/PowerShell installers.
-4. Check the release assets on the GitHub Releases page and run the Windows
-   installer to confirm `troffscript --version` prints the new version.
+5. Set the release title to the tagline on the GitHub Releases page (or with
+   `gh release edit vX.Y.Z --title "<short tagline>"`); cargo-dist otherwise
+   titles it `<version> - <tagline>`.
+6. Check the release assets on the GitHub Releases page and, on each platform,
+   run the installer to confirm `troffscript --version` prints the new version.
 
 Prerelease versions (for example `v0.2.0-rc.1`) are published as GitHub
 prereleases.
