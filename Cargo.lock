@@ -1630,7 +1630,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "troff-script"
+name = "troffscript"
 version = "0.1.0"
 dependencies = [
  "anyhow",

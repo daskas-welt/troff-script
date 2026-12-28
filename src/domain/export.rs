@@ -47,7 +47,7 @@ fn push_preamble(out: &mut String, paper: Paper) {
         ),
     };
     out.push_str(&format!(
-        r#".\" troff-script generated screenplay
+        r#".\" troffscript generated screenplay
 .pl {pl}
 .po 1.5i
 .ll {ll}

@@ -23,7 +23,7 @@ pub fn run() -> Result<()> {
         return Ok(());
     }
     if args.iter().any(|a| a == "--version" || a == "-V") {
-        println!("troff-script {}", env!("CARGO_PKG_VERSION"));
+        println!("troffscript {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     let mut app = AppState::new();
@@ -49,7 +49,7 @@ pub fn run() -> Result<()> {
     }
     clamp(&mut app);
     if !atty::is(atty::Stream::Stdout) {
-        anyhow::bail!("troff-script requires a TTY (interactive terminal)");
+        anyhow::bail!("troffscript requires a TTY (interactive terminal)");
     }
     term::install_panic_hook();
     let mut guard = TerminalGuard::enter()?;
@@ -83,7 +83,7 @@ mod atty {
 }
 
 fn print_help() {
-    println!("troff-script - terminal screenplay editor\n\nUsage:\n  troff-script [FILE.script.json]\n\nOptions:\n  -h, --help     Show help\n  -V, --version  Show version\n\nIn app: Ctrl+P commands, Ctrl+S save, Ctrl+O open, Ctrl+E export, ? help, Ctrl+Q quit.");
+    println!("troffscript - terminal screenplay editor\n\nUsage:\n  troffscript [FILE.script.json]\n\nOptions:\n  -h, --help     Show help\n  -V, --version  Show version\n\nIn app: Ctrl+P commands, Ctrl+S save, Ctrl+O open, Ctrl+E export, ? help, Ctrl+Q quit.");
 }
 
 fn text_mode(app: &AppState) -> bool {

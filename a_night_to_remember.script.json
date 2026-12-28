@@ -1,13 +1,21 @@
 {
   "version": 1,
   "paper": "A4",
+  "scene_numbers": true,
   "title_page": {
     "title": "A Night to Remember",
     "written_by": "Written by",
     "author": "Andreas Daskalopoulos",
-    "contact": []
+    "contact": [
+      "Konstantinou Karamanli 56, 26441, Patras, Greece",
+      "+306946712046"
+    ]
   },
   "elements": [
+    {
+      "kind": "TransitionLeft",
+      "text": "FADE IN:"
+    },
     {
       "kind": "SceneHeading",
       "text": "INT. SUBWAY STATION - NIGHT"
@@ -37,6 +45,10 @@
       "text": "Come on, come on."
     },
     {
+      "kind": "Dialogue",
+      "text": "Here is my key."
+    },
+    {
       "kind": "Character",
       "text": "VANCE"
     },
@@ -47,6 +59,18 @@
     {
       "kind": "Action",
       "text": "Vance nods slowly."
+    },
+    {
+      "kind": "SceneHeading",
+      "text": "EXT. DINER ALLEY - CONTINUOUS"
+    },
+    {
+      "kind": "Action",
+      "text": "A shadow detaches itself from the brick wall near the dumpster."
+    },
+    {
+      "kind": "TransitionRight",
+      "text": "FADE OUT:"
     }
   ]
 }

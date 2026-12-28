@@ -1,5 +1,5 @@
 [package]
-name = "troff-script"
+name = "troffscript"
 version = "0.1.0"
 edition = "2021"
 description = "A Mono TUI screenplay editor that exports to PDF via Troff/groff"

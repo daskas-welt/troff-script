@@ -159,7 +159,7 @@ pub fn command_items() -> Vec<CommandItem> {
         },
         CommandItem {
             id: CommandId::SetCharacter,
-            label: "Set Type: Character",
+            label: "Set Type: Character Name",
             hint: "Alt+4",
             keywords: "type character name",
         },

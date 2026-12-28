@@ -35,12 +35,30 @@ impl ElementKind {
             ElementKind::SceneHeading => "Scene Heading",
             ElementKind::Subheader => "Subheader",
             ElementKind::Action => "Action",
-            ElementKind::Character => "Character",
+            ElementKind::Character => "Character Name",
             ElementKind::Parenthetical => "Parenthetical",
             ElementKind::Dialogue => "Dialogue",
             ElementKind::TransitionLeft => "Transition Left",
             ElementKind::TransitionRight => "Transition Right",
             ElementKind::Shot => "Shot",
+        }
+    }
+    /// One-line purpose hint shown next to the selected block, to orient a
+    /// novice writer. Guidance only; it never becomes script text.
+    pub fn purpose_hint(self) -> &'static str {
+        match self {
+            ElementKind::SceneHeading => "where and when the scene takes place",
+            ElementKind::Subheader => "a mini-slugline or time jump within a scene",
+            ElementKind::Action => "what the audience sees or hears",
+            ElementKind::Character => {
+                "speaker cue, all caps — put the description in an Action line"
+            }
+            ElementKind::Parenthetical => "tone or direction for the dialogue",
+            ElementKind::Dialogue => "what a character says",
+            ElementKind::TransitionLeft | ElementKind::TransitionRight => {
+                "how one scene leads into the next"
+            }
+            ElementKind::Shot => "a specific visual angle",
         }
     }
     pub fn all() -> [ElementKind; 9] {
@@ -113,19 +131,6 @@ impl ElementKind {
     pub fn from_index(i: usize) -> Self {
         Self::all().get(i).copied().unwrap_or(ElementKind::Action)
     }
-    pub fn hint(self) -> &'static str {
-        match self {
-            ElementKind::SceneHeading => "INT./EXT. LOCATION - TIME",
-            ElementKind::Subheader => "MINI-SLUG OR TIME JUMP",
-            ElementKind::Action => "Describe what is seen/heard.",
-            ElementKind::Character => "CHARACTER NAME (ALL CAPS)",
-            ElementKind::Parenthetical => "(tone or direction)",
-            ElementKind::Dialogue => "Spoken words.",
-            ElementKind::TransitionLeft => "FADE IN:",
-            ElementKind::TransitionRight => "CUT TO:",
-            ElementKind::Shot => "SPECIFIC VISUAL ANGLE (ALL CAPS)",
-        }
-    }
     /// Element styles that are always set in capitals.
     pub fn uses_uppercase(self) -> bool {
         matches!(
@@ -137,21 +142,6 @@ impl ElementKind {
                 | ElementKind::TransitionRight
                 | ElementKind::Shot
         )
-    }
-    /// Example shown in an empty block. The first typed character replaces it.
-    pub fn placeholder(self) -> &'static str {
-        match self {
-            ElementKind::SceneHeading => "INT. COFFEE SHOP - DAY",
-            ElementKind::Subheader => "LATER",
-            ElementKind::Action => "HELEN (30s) — Tired eyes, ink-stained fingers, holding a folded paper ticket like a lifeline.",
-            ElementKind::Character => "HELEN",
-            ElementKind::Parenthetical => "(not looking up)",
-            ElementKind::Dialogue => "I thought you weren't coming.",
-            ElementKind::TransitionLeft | ElementKind::TransitionRight => {
-                "FADE IN:, CUT TO:, DISSOLVE TO:, FADE OUT."
-            }
-            ElementKind::Shot => "CLOSE ON THE TICKET",
-        }
     }
 }
 
@@ -216,13 +206,7 @@ impl Default for Script {
             paper: Paper::Letter,
             scene_numbers: false,
             title_page: TitlePage::default(),
-            elements: vec![
-                Element {
-                    kind: ElementKind::SceneHeading,
-                    text: "INT. LOCATION - DAY".to_string(),
-                },
-                Element::new(ElementKind::Action),
-            ],
+            elements: vec![Element::new(ElementKind::SceneHeading)],
         }
     }
 }
@@ -251,32 +235,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_element_kind_has_a_realistic_placeholder() {
+    fn default_script_starts_with_one_empty_scene_heading() {
+        let script = Script::default();
+        assert_eq!(script.elements.len(), 1);
+        assert_eq!(script.elements[0].kind, ElementKind::SceneHeading);
+        assert!(script.elements[0].text.is_empty());
+    }
+
+    #[test]
+    fn character_label_reads_character_name() {
+        assert_eq!(ElementKind::Character.label(), "Character Name");
+    }
+
+    #[test]
+    fn every_element_kind_has_a_purpose_hint() {
         for kind in ElementKind::all() {
-            let text = kind.placeholder();
-            assert!(!text.trim().is_empty(), "{kind:?} has no placeholder");
             assert!(
-                !text.ends_with("..."),
-                "{kind:?} still looks like a prompt: {text:?}"
+                !kind.purpose_hint().trim().is_empty(),
+                "{kind:?} has no purpose hint"
             );
         }
     }
 
     #[test]
-    fn transition_placeholders_list_common_transitions() {
-        for kind in [ElementKind::TransitionLeft, ElementKind::TransitionRight] {
-            let text = kind.placeholder();
-            assert!(
-                text.contains(','),
-                "{kind:?} should list transitions separated by commas: {text:?}"
-            );
-            for expected in ["CUT TO:", "DISSOLVE TO:", "FADE OUT."] {
-                assert!(
-                    text.contains(expected),
-                    "{kind:?} is missing {expected:?}: {text:?}"
-                );
-            }
-        }
+    fn character_purpose_hint_points_to_action() {
+        assert!(ElementKind::Character.purpose_hint().contains("Action"));
     }
 
     #[test]
@@ -343,15 +326,5 @@ mod tests {
         assert_eq!(ElementKind::SceneHeading.prev(), ElementKind::Shot);
         assert_eq!(ElementKind::Shot.smart_next(), ElementKind::Action);
         assert!(ElementKind::Shot.uses_uppercase());
-    }
-
-    #[test]
-    fn character_and_action_examples_match_the_source() {
-        assert_eq!(ElementKind::Character.placeholder(), "HELEN");
-        assert_eq!(
-            ElementKind::Action.placeholder(),
-            "HELEN (30s) — Tired eyes, ink-stained fingers, holding a folded paper ticket like a lifeline."
-        );
-        assert_eq!(ElementKind::Shot.placeholder(), "CLOSE ON THE TICKET");
     }
 }

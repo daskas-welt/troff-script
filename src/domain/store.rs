@@ -29,7 +29,7 @@ pub fn save_script(path: &Path, script: &Script) -> Result<()> {
 }
 
 fn app_dir() -> Option<PathBuf> {
-    ProjectDirs::from("dev", "troff-script", "troff-script").map(|d| d.data_dir().to_path_buf())
+    ProjectDirs::from("dev", "troffscript", "troffscript").map(|d| d.data_dir().to_path_buf())
 }
 
 pub fn autosave_path_for(path: &Path) -> PathBuf {

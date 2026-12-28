@@ -7,11 +7,12 @@ use crate::support::width::{
     char_count, display_col_at_char, display_width, truncate_to_width_ellipsis, wrap_by_width,
 };
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
-use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
 use ratatui::Frame;
 use theme::Theme;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn draw(f: &mut Frame, app: &mut AppState) {
     let t = Theme::detect();
@@ -28,12 +29,14 @@ pub fn draw(f: &mut Frame, app: &mut AppState) {
             Constraint::Min(5),
             Constraint::Length(1),
             Constraint::Length(1),
+            Constraint::Length(1),
         ])
         .split(area);
     let header = root[0];
     let main = root[1];
     let status = root[2];
-    let footer = root[3];
+    let hint = root[3];
+    let footer = root[4];
 
     draw_header(f, app, header, &t);
 
@@ -50,6 +53,7 @@ pub fn draw(f: &mut Frame, app: &mut AppState) {
     }
 
     draw_status(f, app, status, &t);
+    draw_hint(f, app, hint, &t);
     draw_footer(f, app, footer, &t);
 
     if matches!(&app.overlay, Overlay::Help) {
@@ -103,7 +107,7 @@ fn draw_too_small(f: &mut Frame, area: Rect, t: &Theme) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(t.border())
-        .title(" troff-script ");
+        .title(format!(" troffscript {VERSION} "));
     let inner = block.inner(area);
     f.render_widget(block, area);
     let msg = vec![
@@ -133,7 +137,12 @@ fn draw_header(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
     } else {
         " ✓ saved"
     };
-    let left = format!("  troff-script  ·  {name}{dirty}");
+    let left = Line::from(vec![
+        Span::raw("  "),
+        Span::styled("troffscript", t.strong()),
+        Span::styled(format!(" {VERSION}"), t.muted()),
+        Span::styled(format!("  ·  {name}{dirty}"), t.strong()),
+    ]);
     let right = format!(
         "{}  {}x{}  ",
         app.script.paper.label(),
@@ -151,7 +160,7 @@ fn draw_header(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
             Constraint::Length(right.len() as u16 + 2),
         ])
         .split(rows[0]);
-    f.render_widget(Paragraph::new(left).style(t.strong()), cols[0]);
+    f.render_widget(Paragraph::new(left), cols[0]);
     f.render_widget(
         Paragraph::new(right)
             .style(t.muted())
@@ -293,6 +302,13 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
         height: inner.height,
     };
 
+    // A fixed left gutter holds the selected block's type label, so the type is
+    // always visible without shifting screenplay text out of its format column.
+    let marker_w = 2usize;
+    let label_w = 16usize;
+    let prefix_w = marker_w + label_w + 1;
+    let script_w = (content.width as usize).saturating_sub(prefix_w).max(1);
+
     let mut lines: Vec<Line> = Vec::new();
     let mut cursor_pos: Option<(u16, u16)> = None;
     let mut scene_no = 0usize;
@@ -304,12 +320,12 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
         }
         let transition_right = el.kind == ElementKind::TransitionRight
             || (el.kind == ElementKind::TransitionLeft && el.text.is_empty());
-        let (mut indent, mut max_w, caps) = layout_for(el.kind, content.width as usize);
+        let (mut indent, mut max_w, caps) = layout_for(el.kind, script_w);
         if el.kind == ElementKind::TransitionLeft
             && !el.text.is_empty()
             && !is_fade_in_text(&el.text)
         {
-            let w = (content.width as usize).saturating_sub(10);
+            let w = script_w.saturating_sub(10);
             indent = (w * 67 / 100).max(6);
             max_w = (w * 33 / 100).max(10);
         }
@@ -318,31 +334,39 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
         } else {
             el.text.clone()
         };
-        let display = if raw.is_empty() {
-            el.kind.placeholder().to_string()
-        } else {
-            raw.clone()
-        };
-        let wrapped = wrap_by_width(&display, max_w.max(8));
+        let wrapped = wrap_by_width(&raw, max_w.max(8));
         let is_sel = idx == app.selected;
 
-        if idx > 0 {
+        // Dialogue and parentheticals sit directly under their cue or preceding
+        // line (no blank line before), matching the formatted page.
+        let blank_before =
+            idx > 0 && el.kind != ElementKind::Dialogue && el.kind != ElementKind::Parenthetical;
+        if blank_before {
             lines.push(Line::from(""));
-        } // generous spacing
+        }
 
         let mut last_text_gap = 0usize;
         for (wi, wline) in wrapped.iter().enumerate() {
             let mut spans: Vec<Span> = Vec::new();
-            let gutter = if is_sel && wi == 0 { " ▸ " } else { "   " };
+            let marker = if is_sel && wi == 0 { "▸ " } else { "  " };
             spans.push(Span::styled(
-                gutter.to_string(),
+                marker.to_string(),
                 if is_sel { t.strong() } else { t.muted() },
             ));
+            let label = if is_sel && wi == 0 {
+                let name = el.kind.label().to_lowercase();
+                let pad = label_w.saturating_sub(name.chars().count());
+                format!("{}{name}", " ".repeat(pad))
+            } else {
+                " ".repeat(label_w)
+            };
+            spans.push(Span::styled(label, t.muted()));
+            spans.push(Span::raw(" "));
             let pad = " ".repeat(indent);
             spans.push(Span::raw(pad.clone()));
             let text_gap = if transition_right {
-                let used = 3 + indent + display_width(wline);
-                (content.width as usize).saturating_sub(used).max(1)
+                let used = indent + display_width(wline);
+                script_w.saturating_sub(used).max(1)
             } else {
                 0
             };
@@ -350,28 +374,19 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
             if text_gap > 0 {
                 spans.push(Span::raw(" ".repeat(text_gap)));
             }
-            let mut style = if is_sel { t.strong() } else { t.fg() };
-            if raw.is_empty() {
-                style = if is_sel {
-                    t.muted().add_modifier(Modifier::ITALIC)
-                } else {
-                    t.muted()
-                };
-            }
+            let style = if is_sel { t.strong() } else { t.fg() };
             spans.push(Span::styled(wline.clone(), style));
             if app.script.scene_numbers && is_scene_heading && wi == 0 {
                 let number = scene_no.to_string();
-                let used = 3 + indent + display_width(wline);
-                let target = content.width as usize;
-                let gap = target.saturating_sub(used + display_width(&number)).max(1);
+                let used = indent + display_width(wline);
+                let gap = script_w
+                    .saturating_sub(used + display_width(&number))
+                    .max(1);
                 spans.push(Span::raw(" ".repeat(gap)));
                 spans.push(Span::styled(
                     number,
                     if is_sel { t.strong() } else { t.fg() },
                 ));
-            } else if is_sel && wi == 0 && !transition_right && el.kind != ElementKind::Character {
-                let chip = format!("  {}", el.kind.label().to_lowercase());
-                spans.push(Span::styled(chip, t.muted()));
             }
             if is_sel {
                 let line_index = lines.len();
@@ -386,19 +401,17 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
                         + wi
                 };
                 let line_len_chars = char_count(wline);
-                let cur = app
-                    .cursor
-                    .min(if raw.is_empty() { 0 } else { char_count(&raw) });
+                let cur = app.cursor.min(char_count(&raw));
                 if cur >= before_chars && cur <= before_chars + line_len_chars {
                     let col_in_line = cur - before_chars;
                     let col_w = display_col_at_char(wline, col_in_line);
-                    let x = 3 + indent as u16 + text_gap as u16 + col_w as u16;
-                    cursor_pos = Some((x, line_index as u16));
+                    let x = prefix_w + indent + text_gap + col_w;
+                    cursor_pos = Some((x as u16, line_index as u16));
                 } else if wi == wrapped.len() - 1 && cursor_pos.is_none() {
                     let col_in_line = line_len_chars.min(cur.saturating_sub(before_chars));
                     let col_w = display_col_at_char(wline, col_in_line);
                     cursor_pos = Some((
-                        3 + indent as u16 + text_gap as u16 + col_w as u16,
+                        (prefix_w + indent + text_gap + col_w) as u16,
                         line_index as u16,
                     ));
                 }
@@ -407,7 +420,7 @@ fn draw_editor(f: &mut Frame, app: &mut AppState, area: Rect, t: &Theme) {
         }
         if is_sel && cursor_pos.is_none() {
             cursor_pos = Some((
-                3 + indent as u16 + last_text_gap as u16,
+                (prefix_w + indent + last_text_gap) as u16,
                 lines.len().saturating_sub(1) as u16,
             ));
         }
@@ -472,6 +485,15 @@ fn draw_status(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
     );
 }
 
+fn draw_hint(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
+    if !matches!(app.overlay, Overlay::None) || app.focus != Focus::Editor {
+        return;
+    }
+    let el = &app.script.elements[app.selected];
+    let text = format!("  › {}", el.kind.purpose_hint());
+    f.render_widget(Paragraph::new(text).style(t.muted()), area);
+}
+
 fn draw_footer(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
     let hint = match &app.overlay {
         Overlay::CommandPalette(_) => "  Type to filter   ↑↓ select   Enter run   Esc close",
@@ -497,7 +519,7 @@ fn draw_footer(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
             if app.focus == Focus::Outline {
                 "  ↑↓ select scene   Enter go   Esc editor   Ctrl+P commands"
             } else {
-                "  Ctrl+P commands  Tab type  Enter new block  Ctrl+J jump  Ctrl+S save  ? help"
+                "  Tab next type  Shift+Tab prev  Enter new block  Ctrl+P commands  ? help"
             }
         }
     };
@@ -620,11 +642,10 @@ fn draw_jump(f: &mut Frame, app: &AppState, j: &JumpState, t: &Theme) {
             .map(|(i, (idx, el))| {
                 let sel = i == j.selected;
                 let prefix = if sel { " ▸ " } else { "   " };
-                let mut text = el.text.trim().replace('\n', " ");
-                if text.is_empty() {
-                    text = el.kind.placeholder().into();
-                }
-                text = truncate_to_width_ellipsis(&text, area.width.saturating_sub(28) as usize);
+                let text = truncate_to_width_ellipsis(
+                    &el.text.trim().replace('\n', " "),
+                    area.width.saturating_sub(28) as usize,
+                );
                 let line = format!("{prefix}{:>3}  {:<14} {}", idx + 1, el.kind.label(), text);
                 ListItem::new(Line::from(Span::styled(
                     line,
@@ -946,11 +967,10 @@ fn draw_help(f: &mut Frame, app: &mut AppState, t: &Theme) {
     f.render_widget(block, area);
     let lines = vec![
         Line::from(Span::styled("  Write", t.strong())),
-        Line::from("  Type to write. Enter makes the next block (smart type)."),
-        Line::from(
-            "  Tab/Shift+Tab cycles type. Alt+1..9 sets type. Alt+Left/Right picks transition side.",
-        ),
-        Line::from("  Shift+Enter inserts a line break inside a block."),
+        Line::from("  Type to write. The left gutter shows the selected block's type."),
+        Line::from("  Enter makes the next block (smart type). Shift+Enter adds a line break."),
+        Line::from("  Tab cycles type; Shift+Tab cycles back. Alt+1..9 sets type directly."),
+        Line::from("  Alt+Left/Right picks the transition side."),
         Line::from(""),
         Line::from(Span::styled("  Navigate", t.strong())),
         Line::from("  Arrows move.  Ctrl+J jumps.  Ctrl+B toggles outline.  PgUp/PgDn scroll."),
@@ -962,7 +982,7 @@ fn draw_help(f: &mut Frame, app: &mut AppState, t: &Theme) {
         Line::from("  Ctrl+Z  Undo            Ctrl+Y  Redo            ?       Help"),
         Line::from(""),
         Line::from(Span::styled("  Element types", t.strong())),
-        Line::from("  1 Scene Heading   2 Subheader   3 Action   4 Character"),
+        Line::from("  1 Scene Heading   2 Subheader   3 Action   4 Character Name"),
         Line::from("  5 Parenthetical   6 Dialogue    7 Transition Left   8 Transition Right"),
         Line::from("  9 Shot"),
         Line::from(""),
@@ -975,6 +995,7 @@ fn draw_help(f: &mut Frame, app: &mut AppState, t: &Theme) {
             "  Terminal: UTF-8, min 60x16. NO_COLOR supported.",
             t.muted(),
         )),
+        Line::from(Span::styled(format!("  troffscript {VERSION}"), t.muted())),
     ];
     let total_lines: usize = lines
         .iter()
@@ -998,7 +1019,9 @@ mod tests {
     use super::*;
     use crate::domain::model::Element;
     use ratatui::backend::TestBackend;
+    use ratatui::style::Modifier;
     use ratatui::Terminal;
+    use std::path::PathBuf;
 
     #[test]
     fn scene_number_is_rendered_at_the_right_edge() {
@@ -1087,51 +1110,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_transition_renders_comma_separated_examples() {
-        let mut app = AppState::new();
-        app.term_w = 80;
-        app.term_h = 24;
-        app.script.elements = vec![Element {
-            kind: ElementKind::TransitionRight,
-            text: String::new(),
-        }];
-        app.selected = 0;
-
-        let backend = TestBackend::new(80, 24);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| draw(f, &mut app)).unwrap();
-
-        let screen = screen_text(&mut terminal);
-        assert!(
-            screen.contains("FADE IN:, CUT TO:, DISSOLVE TO:, FADE OUT."),
-            "{screen}"
-        );
-    }
-
-    #[test]
-    fn empty_transition_left_keeps_examples_on_one_line_at_minimum_width() {
-        let mut app = AppState::new();
-        app.term_w = 60;
-        app.term_h = 16;
-        app.script.elements = vec![Element {
-            kind: ElementKind::TransitionLeft,
-            text: String::new(),
-        }];
-        app.selected = 0;
-
-        let backend = TestBackend::new(60, 16);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| draw(f, &mut app)).unwrap();
-
-        let screen = screen_text(&mut terminal);
-        assert!(
-            screen.contains("FADE IN:, CUT TO:, DISSOLVE TO:, FADE OUT."),
-            "{screen}"
-        );
-    }
-
-    #[test]
-    fn typing_replaces_the_empty_block_example() {
+    fn empty_block_shows_type_label_and_typing_fills_it() {
         let mut app = AppState::new();
         app.term_w = 80;
         app.term_h = 24;
@@ -1144,16 +1123,19 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|f| draw(f, &mut app)).unwrap();
-        assert!(
-            screen_text(&mut terminal).contains("HELEN (30s) — Tired eyes"),
-            "empty action example not rendered"
-        );
+
+        let screen = screen_text(&mut terminal);
+        let row = screen
+            .lines()
+            .find(|l| l.contains('▸'))
+            .expect("selected row");
+        assert!(row.contains("action"), "{row:?}");
+        assert!(!screen.contains("HELEN"), "{screen}");
 
         app.script.elements[0].text = "The rain hasn't stopped.".into();
         terminal.draw(|f| draw(f, &mut app)).unwrap();
         let screen = screen_text(&mut terminal);
         assert!(screen.contains("The rain hasn't stopped."), "{screen}");
-        assert!(!screen.contains("HELEN (30s)"), "{screen}");
     }
 
     #[test]
@@ -1213,7 +1195,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_shot_block_renders_its_example_and_type() {
+    fn empty_shot_block_shows_type_label() {
         let mut app = AppState::new();
         app.term_w = 80;
         app.term_h = 24;
@@ -1228,11 +1210,7 @@ mod tests {
         terminal.draw(|f| draw(f, &mut app)).unwrap();
 
         let screen = screen_text(&mut terminal);
-        let row = screen
-            .lines()
-            .find(|line| line.contains("CLOSE ON THE TICKET"))
-            .expect("shot row");
-        assert!(row.contains("shot"), "{row:?}");
+        assert!(screen.contains("shot"), "{screen}");
     }
 
     #[test]
@@ -1249,7 +1227,7 @@ mod tests {
     }
 
     #[test]
-    fn character_block_has_no_type_chip_but_action_does() {
+    fn character_block_shows_type_label() {
         let mut app = AppState::new();
         app.term_w = 80;
         app.term_h = 24;
@@ -1267,19 +1245,182 @@ mod tests {
             .lines()
             .find(|line| line.contains("HELEN"))
             .expect("character row");
-        assert!(!row.contains("character"), "{row:?}");
+        assert!(row.contains("character name"), "{row:?}");
+    }
 
-        app.script.elements[0] = Element {
-            kind: ElementKind::Action,
-            text: "The rain.".into(),
-        };
+    #[test]
+    fn hint_line_shows_the_selected_types_purpose() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        app.script.elements = vec![Element {
+            kind: ElementKind::Character,
+            text: "HELEN".into(),
+        }];
+        app.selected = 0;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|f| draw(f, &mut app)).unwrap();
+
         let screen = screen_text(&mut terminal);
-        let row = screen
-            .lines()
-            .find(|line| line.contains("The rain."))
-            .expect("action row");
-        assert!(row.contains("action"), "{row:?}");
+        assert!(
+            screen.contains("speaker cue, all caps — put the description in an Action line"),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn dialogue_sits_directly_under_its_character_cue() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        app.script.elements = vec![
+            Element {
+                kind: ElementKind::Character,
+                text: "HELEN".into(),
+            },
+            Element {
+                kind: ElementKind::Dialogue,
+                text: "Hello.".into(),
+            },
+        ];
+        app.selected = 1;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        let lines: Vec<&str> = screen.lines().collect();
+        let cue = lines
+            .iter()
+            .position(|l| l.contains("HELEN"))
+            .expect("character line");
+        let speech = lines
+            .iter()
+            .position(|l| l.contains("Hello."))
+            .expect("dialogue line");
+        assert_eq!(speech, cue + 1, "{screen}");
+    }
+
+    #[test]
+    fn header_shows_version_beside_the_name() {
+        let mut app = AppState::new();
+        app.term_w = 80;
+        app.term_h = 24;
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let buffer = terminal.backend().buffer();
+        let row: String = (0..80)
+            .map(|x| buffer.cell((x, 0)).unwrap().symbol())
+            .collect();
+        let name = row.find("troffscript").expect("name");
+        let version = row
+            .find(&format!("troffscript {}", env!("CARGO_PKG_VERSION")))
+            .expect("version beside name");
+        assert_eq!(version, name);
+        let name_x = row.find("troffscript").expect("name") as u16;
+        let version_x = row.find(env!("CARGO_PKG_VERSION")).expect("version digits") as u16;
+        assert!(
+            buffer
+                .cell((name_x, 0))
+                .unwrap()
+                .modifier
+                .contains(Modifier::BOLD),
+            "name is bold"
+        );
+        assert!(
+            buffer
+                .cell((version_x, 0))
+                .unwrap()
+                .modifier
+                .contains(Modifier::DIM),
+            "version digits are dimmed"
+        );
+    }
+
+    #[test]
+    fn header_shows_version_at_minimum_width() {
+        let mut app = AppState::new();
+        app.term_w = 60;
+        app.term_h = 16;
+        app.path = Some(PathBuf::from(
+            "a/very/long/path/to/a_night_to_remember.script.json",
+        ));
+        let backend = TestBackend::new(60, 16);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        let row = screen.lines().next().expect("header row");
+        assert!(
+            row.contains(&format!("troffscript {}", env!("CARGO_PKG_VERSION"))),
+            "{row:?}"
+        );
+        assert!(row.contains("60x16"), "right side pushed off: {row:?}");
+    }
+
+    #[test]
+    fn too_small_screen_title_shows_version() {
+        let mut app = AppState::new();
+        let backend = TestBackend::new(59, 15);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(
+            screen.contains(&format!("troffscript {}", env!("CARGO_PKG_VERSION"))),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn help_notes_list_the_version() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Help;
+
+        let backend = TestBackend::new(80, 30);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        let version_line = format!("troffscript {}", env!("CARGO_PKG_VERSION"));
+        let lines: Vec<&str> = screen.lines().collect();
+        let notes = lines
+            .iter()
+            .position(|l| l.contains("Notes"))
+            .expect("notes");
+        let version = lines
+            .iter()
+            .position(|l| inside_box(l) == version_line)
+            .expect("version line");
+        assert!(version > notes, "version must follow Notes: {screen}");
+    }
+
+    #[test]
+    fn help_scroll_reveals_version_at_default_size() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Help;
+        app.help_scroll = u16::MAX;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        let version_line = format!("troffscript {}", env!("CARGO_PKG_VERSION"));
+        assert!(
+            screen.lines().any(|l| inside_box(l) == version_line),
+            "{screen}"
+        );
+    }
+
+    /// The text inside an overlay row, with the box border and padding removed.
+    fn inside_box(line: &str) -> &str {
+        line.trim_matches(|c: char| c == '│' || c == ' ')
     }
 
     fn screen_text(terminal: &mut Terminal<TestBackend>) -> String {

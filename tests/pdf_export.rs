@@ -1,5 +1,5 @@
-use troff_script::domain::export::export_pdf;
-use troff_script::domain::model::{Element, ElementKind, Script};
+use troffscript::domain::export::export_pdf;
+use troffscript::domain::model::{Element, ElementKind, Script};
 
 #[test]
 fn export_writes_troff_and_pdf_without_external_tools() {
@@ -26,7 +26,7 @@ fn export_writes_troff_and_pdf_without_external_tools() {
 
 #[test]
 fn realistic_script_reaches_the_pdf() {
-    use troff_script::domain::model::{Element, ElementKind};
+    use troffscript::domain::model::{Element, ElementKind};
 
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("script.pdf");
@@ -102,7 +102,7 @@ fn title_only_script_exports_one_page() {
 
 #[test]
 fn export_uses_the_requested_paper_size() {
-    use troff_script::domain::model::Paper;
+    use troffscript::domain::model::Paper;
 
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("a4.pdf");

@@ -1,4 +1,4 @@
-# troff-script
+# troffscript
 
 A keyboard-first, monochrome TUI screenplay editor (Rust + Ratatui). Write semantic screenplay blocks; export layout-accurate PDF with a built-in renderer (troff source saved alongside).
 
@@ -14,14 +14,14 @@ cargo run -- [path/to/script.script.json]
 
 ## CLI
 ```bash
-troff-script --help
-troff-script --version
-troff-script path/to/file.script.json
+troffscript --help
+troffscript --version
+troffscript path/to/file.script.json
 ```
 
 ## Interaction model
 - **Write:** type in the centered screenplay canvas. `Enter` creates the next smart block. `Shift+Enter` inserts a line break.
-- **Empty blocks:** show a muted, realistic example of the selected type. The first typed character replaces it; the example is never saved or exported.
+- **Blank blocks:** every block starts empty. The selected block's type is shown in the left gutter; typing fills the block. Nothing is seeded into your script.
 - **Type:** `Tab` / `Shift+Tab` cycles element type. `Alt+1..9` sets type directly.
 - **Command palette:** `Ctrl+P` shows all actions with key hints (primary discovery).
 - **Navigate:** arrows, `PgUp/PgDn`, `Ctrl+J` jump, `Ctrl+B` outline.

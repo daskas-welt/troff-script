@@ -1,6 +1,6 @@
-use troff_script::domain::export::render_troff;
-use troff_script::domain::layout::PageMetrics;
-use troff_script::domain::model::{Element, ElementKind, Paper, Script, TitlePage};
+use troffscript::domain::export::render_troff;
+use troffscript::domain::layout::PageMetrics;
+use troffscript::domain::model::{Element, ElementKind, Paper, Script, TitlePage};
 
 #[test]
 fn smart_next_transitions() {
@@ -405,5 +405,5 @@ fn title_lines_starting_with_control_characters_are_escaped() {
     let t = render_troff(&s);
     assert!(t.contains("\\&.B"), "{t}");
     assert!(t.contains("\\&'Author"), "{t}");
-    assert!(troff_script::domain::pdf::parse(&t).is_ok(), "{t}");
+    assert!(troffscript::domain::pdf::parse(&t).is_ok(), "{t}");
 }
