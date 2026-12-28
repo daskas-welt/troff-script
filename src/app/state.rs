@@ -18,7 +18,16 @@ pub enum Overlay {
     FilePicker(PickerState),
     Confirm(ConfirmState),
     Help,
+    About(PageState),
+    Developer(PageState),
     Message(MessageState),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PageState {
+    pub scroll: u16,
+    pub link: usize,
+    pub reveal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +161,7 @@ pub struct AppState {
     pub pending: Option<PendingAction>,
     pub last_export: Option<PathBuf>,
     pub job_rx: Option<std::sync::mpsc::Receiver<crate::app::effects::JobMsg>>,
+    pub open_url: fn(&str) -> Result<(), String>,
 }
 
 #[derive(Debug, Clone)]
@@ -191,6 +201,7 @@ impl AppState {
             pending: None,
             last_export: None,
             job_rx: None,
+            open_url: crate::app::open_external,
         }
     }
 }

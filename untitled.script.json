@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "paper": "Letter",
+  "scene_numbers": false,
+  "title_page": {
+    "title": "Untitled",
+    "written_by": "Written by",
+    "author": "",
+    "contact": [
+      "",
+      ""
+    ]
+  },
+  "elements": [
+    {
+      "kind": "SceneHeading",
+      "text": "INT. DOWNTOWN DINER - NIGHT"
+    },
+    {
+      "kind": "Action",
+      "text": "Rain lashes against the foggy plate-glass window. Fluorescent lights flicker over empty vinyl booths."
+    },
+    {
+      "kind": "Action",
+      "text": "MAYA (30s), exhausted in a soaked trench coat, slides into a corner booth. She sets a battered silver briefcase on the table."
+    },
+    {
+      "kind": "Action",
+      "text": "Across from her sits LEO (40s), calm, nursing a mug of black coffee. He glances at the briefcase, then up at Maya."
+    },
+    {
+      "kind": "Character",
+      "text": "LEO"
+    },
+    {
+      "kind": "Dialogue",
+      "text": " You're late. I was about to leave."
+    },
+    {
+      "kind": "Character",
+      "text": "MAYA"
+    },
+    {
+      "kind": "Parenthetical",
+      "text": "(catching her breath)"
+    },
+    {
+      "kind": "Dialogue",
+      "text": "Traffic on the bridge was a nightmare. "
+    },
+    {
+      "kind": "Dialogue",
+      "text": "   Did you bring your key?"
+    },
+    {
+      "kind": "Action",
+      "text": "Leo reaches into his jacket pocket and slides a small brass key across the laminate table."
+    },
+    {
+      "kind": "TransitionLeft",
+      "text": "CUT TO:"
+    },
+    {
+      "kind": "SceneHeading",
+      "text": "EXT. DINER ALLEY - CONTINUOUS"
+    },
+    {
+      "kind": "Action",
+      "text": ""
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 pub mod action;
+pub mod content;
 pub mod effects;
 pub mod state;
 pub mod undo;
@@ -15,6 +16,10 @@ use effects::JobMsg;
 use state::*;
 use std::path::PathBuf;
 use std::time::Duration;
+
+pub(crate) fn open_external(url: &str) -> Result<(), String> {
+    open::that(url).map_err(|e| e.to_string())
+}
 
 pub fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -126,6 +131,10 @@ fn handle_key(app: &mut AppState, key: KeyEvent) {
         handle_confirm(app, action);
         return;
     }
+    if matches!(app.overlay, Overlay::About(_) | Overlay::Developer(_)) {
+        handle_page(app, action);
+        return;
+    }
     if let Overlay::Help = app.overlay {
         handle_help(app, action);
         return;
@@ -172,6 +181,8 @@ fn handle_editor(app: &mut AppState, action: Action, key: KeyEvent) {
             app.help_scroll = 0;
             app.overlay = Overlay::Help;
         }
+        Action::About => open_about(app),
+        Action::Developer => open_developer(app),
         Action::OpenCommandPalette => {
             app.overlay = Overlay::CommandPalette(PaletteState {
                 query: TextInput::default(),
@@ -1363,6 +1374,95 @@ fn handle_help(app: &mut AppState, action: Action) {
         _ => {}
     }
 }
+
+fn open_about(app: &mut AppState) {
+    app.overlay = Overlay::About(PageState::default());
+}
+
+fn open_developer(app: &mut AppState) {
+    app.overlay = Overlay::Developer(PageState::default());
+}
+
+fn handle_page(app: &mut AppState, action: Action) {
+    let (page, about, mut st) = match &app.overlay {
+        Overlay::About(st) => (&content::ABOUT, true, *st),
+        Overlay::Developer(st) => (&content::DEVELOPER, false, *st),
+        _ => return,
+    };
+    let restore = |app: &mut AppState, st: PageState| {
+        app.overlay = if about {
+            Overlay::About(st)
+        } else {
+            Overlay::Developer(st)
+        };
+    };
+    match action {
+        Action::Escape => app.overlay = Overlay::None,
+        Action::Quit => request_quit(app),
+        Action::MoveUp => {
+            st.scroll = st.scroll.saturating_sub(1);
+            st.reveal = false;
+            restore(app, st);
+        }
+        Action::MoveDown => {
+            st.scroll = st.scroll.saturating_add(1);
+            st.reveal = false;
+            restore(app, st);
+        }
+        Action::PageUp => {
+            st.scroll = st.scroll.saturating_sub(8);
+            st.reveal = false;
+            restore(app, st);
+        }
+        Action::PageDown => {
+            st.scroll = st.scroll.saturating_add(8);
+            st.reveal = false;
+            restore(app, st);
+        }
+        Action::LineStart => {
+            st.scroll = 0;
+            st.reveal = false;
+            restore(app, st);
+        }
+        Action::LineEnd => {
+            st.scroll = u16::MAX;
+            st.reveal = false;
+            restore(app, st);
+        }
+        Action::Tab => {
+            let n = page.link_count();
+            if n > 0 {
+                st.link = (st.link + 1) % n;
+            }
+            st.reveal = true;
+            restore(app, st);
+        }
+        Action::BackTab => {
+            let n = page.link_count();
+            if n > 0 {
+                st.link = (st.link + n - 1) % n;
+            }
+            st.reveal = true;
+            restore(app, st);
+        }
+        Action::Enter => {
+            if let Some(link) = page.link_at(st.link) {
+                if let Err(e) = (app.open_url)(link.target) {
+                    app.overlay = Overlay::Message(MessageState {
+                        title: "Could not open link".into(),
+                        lines: vec![
+                            format!("! {e}"),
+                            format!("Address: {}", link.address),
+                            "Next: copy the address into a browser or mail app.".into(),
+                        ],
+                        is_error: true,
+                    });
+                }
+            }
+        }
+        _ => {}
+    }
+}
 fn handle_message(app: &mut AppState, action: Action) {
     match action {
         Action::Escape | Action::Enter | Action::Help => app.overlay = Overlay::None,
@@ -1483,6 +1583,8 @@ fn dispatch_command(app: &mut AppState, id: CommandId) {
             app.help_scroll = 0;
             app.overlay = Overlay::Help;
         }
+        Action::About => open_about(app),
+        Action::Developer => open_developer(app),
         Action::Quit => request_quit(app),
         Action::SetKind(i) => {
             let k = ElementKind::from_index(i);
@@ -1692,5 +1794,181 @@ mod tests {
 
         assert_eq!(app.script.elements.len(), 1);
         assert_eq!(app.script.elements[0].text, "HELENHELLO");
+    }
+
+    thread_local! {
+        static OPENED: std::cell::RefCell<Vec<String>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn record_open(url: &str) -> Result<(), String> {
+        OPENED.with(|o| o.borrow_mut().push(url.to_string()));
+        Ok(())
+    }
+
+    fn fail_open(_url: &str) -> Result<(), String> {
+        Err("no handler".into())
+    }
+
+    fn opened() -> Vec<String> {
+        OPENED.with(|o| o.borrow().clone())
+    }
+
+    fn reset_opened() {
+        OPENED.with(|o| o.borrow_mut().clear());
+    }
+
+    fn developer_state(app: &AppState) -> PageState {
+        match &app.overlay {
+            Overlay::Developer(p) => *p,
+            _ => panic!("developer overlay expected"),
+        }
+    }
+
+    fn about_state(app: &AppState) -> PageState {
+        match &app.overlay {
+            Overlay::About(p) => *p,
+            _ => panic!("about overlay expected"),
+        }
+    }
+
+    #[test]
+    fn palette_lists_about_and_developer_after_help() {
+        let items = command_items();
+        let labels: Vec<&str> = items.iter().map(|i| i.label).collect();
+        let help = labels.iter().position(|l| *l == "Help").expect("Help item");
+        assert_eq!(labels.get(help + 1), Some(&"About"));
+        assert_eq!(labels.get(help + 2), Some(&"Developer"));
+        assert!(items.iter().any(|i| i.id == CommandId::About));
+        assert!(items.iter().any(|i| i.id == CommandId::Developer));
+    }
+
+    #[test]
+    fn palette_commands_open_about_and_developer_views() {
+        let mut app = AppState::new();
+        dispatch_command(&mut app, CommandId::About);
+        assert!(matches!(app.overlay, Overlay::About(_)));
+
+        dispatch_command(&mut app, CommandId::Developer);
+        assert!(matches!(app.overlay, Overlay::Developer(_)));
+    }
+
+    #[test]
+    fn escape_closes_about_and_developer_views() {
+        for id in [CommandId::About, CommandId::Developer] {
+            let mut app = AppState::new();
+            dispatch_command(&mut app, id);
+            handle_key(&mut app, key(crossterm::event::KeyCode::Esc));
+            assert_eq!(app.overlay, Overlay::None);
+        }
+    }
+
+    #[test]
+    fn developer_tab_cycles_links_and_marks_selection_for_reveal() {
+        let mut app = AppState::new();
+        dispatch_command(&mut app, CommandId::Developer);
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Tab));
+        let p = developer_state(&app);
+        assert_eq!(p.link, 1);
+        assert!(p.reveal);
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Tab));
+        assert_eq!(developer_state(&app).link, 2);
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Tab));
+        assert_eq!(developer_state(&app).link, 0);
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::BackTab));
+        assert_eq!(developer_state(&app).link, 2);
+    }
+
+    #[test]
+    fn about_tab_stays_on_its_only_link() {
+        let mut app = AppState::new();
+        dispatch_command(&mut app, CommandId::About);
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::Tab));
+        assert_eq!(about_state(&app).link, 0);
+
+        handle_key(&mut app, key(crossterm::event::KeyCode::BackTab));
+        assert_eq!(about_state(&app).link, 0);
+    }
+
+    #[test]
+    fn page_scroll_keys_scroll_the_view() {
+        use crossterm::event::KeyCode;
+        let mut app = AppState::new();
+        dispatch_command(&mut app, CommandId::Developer);
+
+        handle_key(&mut app, key(KeyCode::Down));
+        assert_eq!(developer_state(&app).scroll, 1);
+
+        handle_key(&mut app, key(KeyCode::PageDown));
+        assert_eq!(developer_state(&app).scroll, 9);
+
+        handle_key(&mut app, key(KeyCode::Up));
+        assert_eq!(developer_state(&app).scroll, 8);
+
+        handle_key(&mut app, key(KeyCode::PageUp));
+        assert_eq!(developer_state(&app).scroll, 0);
+
+        handle_key(&mut app, key(KeyCode::End));
+        assert_eq!(developer_state(&app).scroll, u16::MAX);
+
+        handle_key(&mut app, key(KeyCode::Home));
+        assert_eq!(developer_state(&app).scroll, 0);
+    }
+
+    #[test]
+    fn enter_opens_links_with_expected_targets() {
+        use crossterm::event::KeyCode;
+        reset_opened();
+        let mut app = AppState::new();
+        app.open_url = record_open;
+
+        dispatch_command(&mut app, CommandId::About);
+        handle_key(&mut app, key(KeyCode::Enter));
+        assert_eq!(opened(), vec!["https://troff.org/".to_string()]);
+        assert!(matches!(app.overlay, Overlay::About(_)));
+
+        reset_opened();
+        dispatch_command(&mut app, CommandId::Developer);
+        handle_key(&mut app, key(KeyCode::Enter));
+        assert_eq!(
+            opened(),
+            vec!["https://www.linkedin.com/in/andreas-daskalopoulos-b65815425/".to_string()]
+        );
+
+        reset_opened();
+        handle_key(&mut app, key(KeyCode::Tab));
+        handle_key(&mut app, key(KeyCode::Enter));
+        assert_eq!(opened(), vec!["https://daskas-welt.github.io/".to_string()]);
+
+        reset_opened();
+        handle_key(&mut app, key(KeyCode::Tab));
+        handle_key(&mut app, key(KeyCode::Enter));
+        assert_eq!(opened(), vec!["mailto:mcaibad2@gmail.com".to_string()]);
+        assert!(matches!(app.overlay, Overlay::Developer(_)));
+    }
+
+    #[test]
+    fn failed_open_shows_message_with_address_and_closes_view() {
+        use crossterm::event::KeyCode;
+        let mut app = AppState::new();
+        app.open_url = fail_open;
+        dispatch_command(&mut app, CommandId::Developer);
+        handle_key(&mut app, key(KeyCode::Tab));
+        handle_key(&mut app, key(KeyCode::Tab));
+        handle_key(&mut app, key(KeyCode::Enter));
+
+        match &app.overlay {
+            Overlay::Message(m) => {
+                assert!(m.is_error);
+                assert!(m.lines.iter().any(|l| l.contains("no handler")));
+                assert!(m.lines.iter().any(|l| l.contains("mcaibad2@gmail.com")));
+            }
+            other => panic!("message overlay expected, got {other:?}"),
+        }
     }
 }

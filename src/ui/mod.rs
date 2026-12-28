@@ -1,6 +1,7 @@
 pub mod theme;
 
 use crate::app::action::{command_items, CommandItem};
+use crate::app::content;
 use crate::app::state::*;
 use crate::domain::model::{is_fade_in_text, ElementKind, Paper};
 use crate::support::width::{
@@ -56,6 +57,14 @@ pub fn draw(f: &mut Frame, app: &mut AppState) {
     draw_hint(f, app, hint, &t);
     draw_footer(f, app, footer, &t);
 
+    if let Overlay::About(p) = &mut app.overlay {
+        draw_page(f, &content::ABOUT, p, &t);
+        return;
+    }
+    if let Overlay::Developer(p) = &mut app.overlay {
+        draw_page(f, &content::DEVELOPER, p, &t);
+        return;
+    }
     if matches!(&app.overlay, Overlay::Help) {
         draw_help(f, app, &t);
     } else {
@@ -68,6 +77,7 @@ pub fn draw(f: &mut Frame, app: &mut AppState) {
             Overlay::FilePicker(p) => draw_picker(f, p, &t),
             Overlay::Confirm(c) => draw_confirm(f, c, &t),
             Overlay::Help => {}
+            Overlay::About(_) | Overlay::Developer(_) => {}
             Overlay::Message(m) => draw_message(f, m, &t),
         }
     }
@@ -514,6 +524,9 @@ fn draw_footer(f: &mut Frame, app: &AppState, area: Rect, t: &Theme) {
             ConfirmKind::Overwrite => "  Y/Enter overwrite   N/Esc cancel",
         },
         Overlay::Help => "  ↑↓ scroll   PgUp/PgDn page   Enter/Esc close",
+        Overlay::About(_) | Overlay::Developer(_) => {
+            "  ↑↓ scroll   PgUp/PgDn page   Tab link   Enter open   Esc close"
+        }
         Overlay::Message(_) => "  Enter/Esc close",
         Overlay::None => {
             if app.focus == Focus::Outline {
@@ -955,6 +968,113 @@ fn draw_message(f: &mut Frame, m: &MessageState, t: &Theme) {
         Paragraph::new(lines)
             .style(style)
             .wrap(Wrap { trim: false }),
+        inner,
+    );
+}
+
+struct RenderedPage {
+    lines: Vec<Line<'static>>,
+    link_ranges: Vec<(usize, usize)>,
+}
+
+fn push_wrapped(
+    lines: &mut Vec<Line<'static>>,
+    text: &str,
+    max_width: usize,
+    prefix: &'static str,
+    style: ratatui::style::Style,
+) {
+    for part in wrap_by_width(text, max_width) {
+        lines.push(Line::from(vec![
+            Span::raw(prefix),
+            Span::styled(part, style),
+        ]));
+    }
+}
+
+fn page_lines(page: &content::Page, width: usize, selected_link: usize, t: &Theme) -> RenderedPage {
+    let width = width.max(1);
+    let body_w = width.saturating_sub(2).max(1);
+    let address_w = width.saturating_sub(6).max(1);
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut link_ranges = vec![(usize::MAX, 0usize); page.link_count()];
+    let mut link_index = 0usize;
+
+    for block in page.blocks {
+        match block {
+            content::Block::Blank => lines.push(Line::from("")),
+            content::Block::Heading(text) => {
+                push_wrapped(&mut lines, text, body_w, "  ", t.strong());
+            }
+            content::Block::Para(text) => {
+                push_wrapped(&mut lines, text, body_w, "  ", t.fg());
+            }
+            content::Block::Version => {
+                let version = format!("troffscript {}", env!("CARGO_PKG_VERSION"));
+                push_wrapped(&mut lines, &version, body_w, "  ", t.muted());
+            }
+            content::Block::Link(link) => {
+                let start = lines.len();
+                if !link.label.is_empty() {
+                    let style = if link_index == selected_link {
+                        t.strong()
+                    } else {
+                        t.fg()
+                    };
+                    push_wrapped(&mut lines, link.label, body_w, "  ", style);
+                }
+                let address_style = if link.label.is_empty() && link_index == selected_link {
+                    t.strong()
+                } else {
+                    t.muted()
+                };
+                for part in wrap_by_width(link.address, address_w) {
+                    lines.push(Line::from(vec![
+                        Span::raw("      "),
+                        Span::styled(part, address_style),
+                    ]));
+                }
+                if link_index < link_ranges.len() {
+                    link_ranges[link_index] = (start, lines.len());
+                }
+                link_index += 1;
+            }
+        }
+    }
+
+    RenderedPage { lines, link_ranges }
+}
+
+fn draw_page(f: &mut Frame, page: &content::Page, state: &mut PageState, t: &Theme) {
+    let area = centered(f.area(), 95, 90);
+    f.render_widget(Clear, area);
+    let block = overlay_block(page.title, t);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    let rendered = page_lines(page, inner.width as usize, state.link, t);
+    let visible = inner.height as usize;
+    let max_scroll = rendered.lines.len().saturating_sub(visible);
+    if state.reveal {
+        if let Some((start, end)) = rendered.link_ranges.get(state.link).copied() {
+            let mut scroll = (state.scroll as usize).min(max_scroll);
+            if start < scroll {
+                scroll = start;
+            }
+            if end > scroll + visible {
+                scroll = if end.saturating_sub(start) >= visible {
+                    start
+                } else {
+                    end - visible
+                };
+            }
+            state.scroll = scroll.min(max_scroll) as u16;
+        }
+        state.reveal = false;
+    }
+    state.scroll = (state.scroll as usize).min(max_scroll) as u16;
+    f.render_widget(
+        Paragraph::new(rendered.lines).scroll((state.scroll, 0)),
         inner,
     );
 }
@@ -1418,6 +1538,204 @@ mod tests {
         );
     }
 
+    #[test]
+    fn about_view_shows_application_facts_and_version() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::About(PageState::default());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(
+            screen.contains("troffscript is a keyboard-first screenplay editor for the terminal."),
+            "{screen}"
+        );
+        assert!(
+            screen.contains("Its typesetting engine is troff."),
+            "{screen}"
+        );
+        assert!(screen.contains("https://troff.org/"), "{screen}");
+        assert!(
+            screen.contains("Developed by Andreas Daskalopoulos."),
+            "{screen}"
+        );
+        assert!(
+            screen.contains(&format!("troffscript {}", env!("CARGO_PKG_VERSION"))),
+            "{screen}"
+        );
+        assert!(screen.contains(" About "), "{screen}");
+    }
+
+    #[test]
+    fn developer_view_shows_bio_sections_at_default_size() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Developer(PageState::default());
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains(" Developer "), "{screen}");
+        assert!(screen.contains("Andreas Daskalopoulos"), "{screen}");
+        assert!(screen.contains("Background"), "{screen}");
+        assert!(screen.contains("Technical focus"), "{screen}");
+        assert!(screen.contains("Beyond code"), "{screen}");
+        assert!(
+            screen.contains("I have been working as a software engineer for over 20 years"),
+            "{screen}"
+        );
+        assert!(
+            screen.contains("I studied Mechanical Engineering"),
+            "{screen}"
+        );
+        assert!(
+            screen.contains("My favorite music artist is Aphex Twin"),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn developer_at_tall_size_shows_contact_links_and_addresses() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Developer(PageState::default());
+        let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains("Contact"), "{screen}");
+        assert!(screen.contains("Visit LinkedIn"), "{screen}");
+        assert!(
+            screen.contains("https://www.linkedin.com/in/andreas-daskalopoulos-b65815425/"),
+            "{screen}"
+        );
+        assert!(screen.contains("Visit developer website"), "{screen}");
+        assert!(
+            screen.contains("https://daskas-welt.github.io/"),
+            "{screen}"
+        );
+        assert!(screen.contains("Contact Andreas"), "{screen}");
+        assert!(screen.contains("mcaibad2@gmail.com"), "{screen}");
+        assert!(!screen.contains("mailto:"), "{screen}");
+    }
+
+    #[test]
+    fn selecting_a_contact_link_scrolls_it_into_view() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Developer(PageState {
+            scroll: 0,
+            link: 2,
+            reveal: true,
+        });
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains("Contact Andreas"), "{screen}");
+        assert!(screen.contains("mcaibad2@gmail.com"), "{screen}");
+        match &app.overlay {
+            Overlay::Developer(p) => {
+                assert!(p.scroll > 0, "expected scroll, got {}", p.scroll);
+                assert!(!p.reveal);
+            }
+            other => panic!("developer overlay expected, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn end_of_developer_view_reveals_contact_links() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Developer(PageState {
+            scroll: u16::MAX,
+            link: 0,
+            reveal: false,
+        });
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let screen = screen_text(&mut terminal);
+        assert!(screen.contains("Contact Andreas"), "{screen}");
+        assert!(screen.contains("mcaibad2@gmail.com"), "{screen}");
+    }
+
+    #[test]
+    fn developer_selected_label_is_bold_and_addresses_are_dim() {
+        let mut app = AppState::new();
+        app.overlay = Overlay::Developer(PageState {
+            scroll: 0,
+            link: 1,
+            reveal: true,
+        });
+        let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let (x, y) = find_text(&mut terminal, "Visit developer website").expect("selected label");
+        let buffer = terminal.backend().buffer();
+        assert!(
+            buffer
+                .cell((x, y))
+                .unwrap()
+                .modifier
+                .contains(Modifier::BOLD),
+            "selected link label must be bold"
+        );
+
+        let (x, y) = find_text(&mut terminal, "Visit LinkedIn").expect("unselected label");
+        let buffer = terminal.backend().buffer();
+        assert!(
+            !buffer
+                .cell((x, y))
+                .unwrap()
+                .modifier
+                .contains(Modifier::BOLD),
+            "unselected link label must not be bold"
+        );
+
+        let (x, y) = find_text(&mut terminal, "https://www.linkedin.com").expect("address");
+        let buffer = terminal.backend().buffer();
+        assert!(
+            buffer
+                .cell((x, y))
+                .unwrap()
+                .modifier
+                .contains(Modifier::DIM),
+            "address must be dimmed"
+        );
+    }
+
+    #[test]
+    fn page_views_show_link_controls_in_the_footer() {
+        for overlay in [
+            Overlay::About(PageState::default()),
+            Overlay::Developer(PageState::default()),
+        ] {
+            let mut app = AppState::new();
+            app.overlay = overlay;
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+            let screen = screen_text(&mut terminal);
+            assert!(screen.contains("↑↓ scroll"), "{screen}");
+            assert!(screen.contains("Tab link"), "{screen}");
+            assert!(screen.contains("Enter open"), "{screen}");
+            assert!(screen.contains("Esc close"), "{screen}");
+        }
+    }
+
+    #[test]
+    fn page_views_render_at_minimum_size_with_titles() {
+        for (overlay, title) in [
+            (Overlay::About(PageState::default()), " About "),
+            (Overlay::Developer(PageState::default()), " Developer "),
+        ] {
+            let mut app = AppState::new();
+            app.overlay = overlay;
+            let mut terminal = Terminal::new(TestBackend::new(60, 16)).unwrap();
+            terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+            let screen = screen_text(&mut terminal);
+            assert!(screen.contains(title), "{screen}");
+        }
+    }
+
     /// The text inside an overlay row, with the box border and padding removed.
     fn inside_box(line: &str) -> &str {
         line.trim_matches(|c: char| c == '│' || c == ' ')
@@ -1448,5 +1766,19 @@ mod tests {
             }
         }
         panic!("transition row not rendered");
+    }
+
+    fn find_text(terminal: &mut Terminal<TestBackend>, needle: &str) -> Option<(u16, u16)> {
+        let buffer = terminal.backend().buffer();
+        let width = buffer.area().width;
+        for y in 0..buffer.area().height {
+            let row: String = (0..width)
+                .map(|x| buffer.cell((x, y)).unwrap().symbol())
+                .collect();
+            if let Some(byte_idx) = row.find(needle) {
+                return Some((row[..byte_idx].chars().count() as u16, y));
+            }
+        }
+        None
     }
 }
