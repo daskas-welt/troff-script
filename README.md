@@ -7,7 +7,25 @@ A keyboard-first, monochrome TUI screenplay editor (Rust + Ratatui). Write seman
 - UTF-8 terminal, minimum **60x16** (responsive; outline auto-hides on narrow widths)
 - PDF export is built in (no groff or Ghostscript needed)
 
-## Run
+## Install
+
+Prebuilt binaries are published on the [Releases page](https://github.com/daskas-welt/troff-script/releases). No Rust toolchain is needed.
+
+**Windows (PowerShell):**
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/daskas-welt/troff-script/releases/latest/download/troffscript-installer.ps1 | iex"
+```
+
+**macOS / Linux:**
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/daskas-welt/troff-script/releases/latest/download/troffscript-installer.sh | sh
+```
+
+Or download the `.zip` / `.tar.xz` for your platform manually from the Releases page; checksums are attached next to each archive.
+
+Binaries are unsigned: Windows SmartScreen may show "Unknown publisher" (choose **More info** → **Run anyway**); on macOS, right-click the binary and choose **Open** the first time.
+
+## Run from source
 ```bash
 cargo run -- [path/to/script.script.json]
 ```

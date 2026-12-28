@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "A Mono TUI screenplay editor that exports to PDF via Troff/groff"
 license = "MIT"
+repository = "https://github.com/daskas-welt/troff-script"
 
 [dependencies]
 anyhow = "1"
@@ -19,3 +20,8 @@ open = "5"
 [dev-dependencies]
 lopdf = "0.48.0"
 tempfile = "3"
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
