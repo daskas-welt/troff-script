@@ -9,6 +9,9 @@ A fast, monochrome, keyboard-first screenplay editor for your terminal. Write yo
 ### Install Prebuilt Binaries
 No Rust toolchain required. Grab the latest release from the **Releases** page on GitHub or use the quick installers below:
 
+**Windows (MSI setup installer):**
+Download `troffscript-x86_64-pc-windows-msvc.msi` from the [latest release](https://github.com/daskas-welt/troff-script/releases/latest) and run it. The setup wizard installs `troffscript.exe`, adds it to your PATH, and appears in Add or Remove Programs for uninstalling and upgrades.
+
 **macOS & Linux:**
 ```sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/daskas-welt/troff-script/releases/latest/download/troffscript-installer.sh | sh
