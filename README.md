@@ -1,4 +1,4 @@
-# troffscript
+# troff-script
 
 A fast, monochrome, keyboard-first screenplay editor for your terminal. Write your script using semantic blocks and export layout-accurate PDFs (alongside `.troff` source files) with zero external dependencies.
 
