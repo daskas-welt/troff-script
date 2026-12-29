@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 - Windows MSI installer
+
+Adds a Windows MSI installer alongside the existing archives and script installers.
+
+- Download `troffscript-x86_64-pc-windows-msvc.msi` from the Releases page to install troffscript with a setup wizard.
+- The MSI installs `troffscript.exe`, adds it to PATH, appears in Add or Remove Programs, and supports uninstalling and upgrades.
+
 ## 0.1.0 - A screenplay editor for the terminal
 
 troffscript is a keyboard-first, monochrome screenplay editor that runs in the terminal. Write your script as semantic blocks and export a layout-accurate PDF with the built-in renderer, with the troff source saved alongside.

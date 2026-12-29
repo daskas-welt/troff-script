@@ -1,10 +1,17 @@
 [package]
 name = "troffscript"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "A Mono TUI screenplay editor that exports to PDF via Troff/groff"
 license = "MIT"
+authors = ["Andreas Daskalopoulos"]
 repository = "https://github.com/daskas-welt/troff-script"
+
+[package.metadata.wix]
+upgrade-guid = "447380A4-1D07-4EEC-BD44-EFC2AE45991C"
+path-guid = "F0BCCF7C-1188-437B-8C06-19AE9C9D5D2F"
+license = false
+eula = false
 
 [dependencies]
 anyhow = "1"

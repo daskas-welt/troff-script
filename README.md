@@ -21,9 +21,9 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/daskas-welt/troff-
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/daskas-welt/troff-script/releases/latest/download/troffscript-installer.sh | sh
 ```
 
-Or download the `.zip` / `.tar.xz` for your platform manually from the Releases page; checksums are attached next to each archive.
+Or download the `.msi` installer (Windows) or the `.zip` / `.tar.xz` archive for your platform manually from the Releases page; checksums are attached next to each file.
 
-Binaries are unsigned: Windows SmartScreen may show "Unknown publisher" (choose **More info** → **Run anyway**); on macOS, right-click the binary and choose **Open** the first time.
+Binaries are unsigned. On Windows, SmartScreen may show "Unknown publisher" (choose **More info** → **Run anyway**). On macOS, manually downloaded archives may be blocked by Gatekeeper; choose **System Settings → Privacy & Security → Open Anyway**. The `curl` installer is not quarantined, so it usually launches without a prompt.
 
 ## Run from source
 ```bash
